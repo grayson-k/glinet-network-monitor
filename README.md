@@ -37,6 +37,8 @@ The top tile gives the verdict, and the dots under it show each check. Click any
 | **Online, clock is wrong** | The router's time is off by more than 30 seconds | Set it in the admin page. A wrong clock can break the VPN and secure sites |
 | **Offline** / **No uplink** | No internet, or not joined to a network | Check the repeater |
 
+**The path diagram** follows your traffic from your devices, through this router and the network it joined, to the internet. The tunnel to your VPN server is shown below it. The first link that is red is usually where the problem is. Click any part for details.
+
 **Ping blocked** is not an outage. netmon notices within seconds and measures latency by opening TCP connections instead. In that mode, a spike of about 1,000 ms usually means one packet was lost and had to be resent.
 
 **This device** is tested by the browser you are using, not by the router. It is the best proof that devices really have internet. It tests that browser's own connection, so it will mislead you if the device is on cellular or its own VPN.
@@ -69,7 +71,9 @@ It also blocks the sign-in page, which can be exactly what the VPN is waiting fo
 
 ## VPN port check
 
-Answers: **can my VPN server be reached from this network with the VPN profile off?**
+Answers: **would my VPN work on this network?** Open the *VPN* section and press **Test now** while the VPN is off. It takes up to 20 seconds, and the result only counts for the network it was run on. While the VPN is on, the section shows whether it is really working instead.
+
+You can also run it by hand:
 
 ```sh
 ssh root@192.168.8.1 sh /root/netmon/netmon-wgprobe.sh          # the port in your profile
@@ -83,7 +87,17 @@ WireGuard stays silent to strangers, so a normal port scan cannot tell "open" fr
 | **reachable** | The port is open and your keys work. If the VPN still fails, look at the router's VPN settings |
 | **no answer** | This network blocks it, or the server or its port forward is down. Run it from a phone hotspot: if it works there, this network is the cause |
 
-It only tests WireGuard over UDP, not other kinds of service. To run it automatically every 30 minutes and on each new network while the VPN is off, set `WG_PROBE=1`.
+### Turning the kill switch back on
+
+GL.iNet's kill switch does nothing while the VPN is off. The moment you turn the VPN on, it blocks every device until the VPN connects. On a new network:
+
+1. Sign in to the network first, with the VPN off.
+2. Press **Test now**. Go on only if it says **The VPN should work here**.
+3. Turn the VPN on, and check that the VPN tile says **Connected**.
+
+If devices get blocked, turn the VPN off in the router's admin page. That page still works when the internet does not.
+
+The check only tests WireGuard over UDP, not other kinds of service. To run it automatically every 30 minutes and on each new network while the VPN is off, set `WG_PROBE=1`.
 
 ## Settings
 
@@ -115,7 +129,7 @@ sh /root/netmon/netmon-checks.sh      # run by hand to see errors; Ctrl+C to sto
 
 ## Limits
 
-- **No password.** Anyone on your LAN can open the page. It listens only on the router's LAN address, not on the network the router has joined. Do not forward port 8081.
+- **No password.** Anyone on your LAN can open the page and press *Test now*, which can only run the fixed VPN check. It listens only on the router's LAN address, not on the network the router has joined. Do not forward port 8081.
 - **No alerts.** You have to open the page.
 - **Device blocking is worked out from the router's rules**, not from real device traffic. *This device* covers the gap for the device you are holding.
 - **WireGuard client and IPv4 only.** OpenVPN, Tailscale, the router's WireGuard server, and IPv6 are not checked. The LAN must be a /24, which is the default.

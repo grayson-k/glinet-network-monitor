@@ -27,7 +27,7 @@ uninstall() {
   rm -rf /tmp/netmon
   [ -f "$SU" ] && sed -i '\#^/root/netmon$#d; \#^/etc/init.d/netmon$#d; \#^/etc/rc.d/[SK][0-9]*netmon$#d' "$SU"
   if [ "$1" = purge ]; then rm -rf /root/netmon; echo "Removed netmon, its history and its settings."
-  else rm -f "${P:?}"/netmon-*.sh "${P:?}/index.html"; echo "Removed netmon. History and settings are still in $P."; fi
+  else rm -f "${P:?}"/netmon-*.sh "${P:?}/index.html" "${P:?}/vpntest.cgi"; echo "Removed netmon. History and settings are still in $P."; fi
 }
 
 put() { # file mode: replace in one step, so an interrupted copy never leaves half a file
@@ -423,6 +423,8 @@ check_lan() {
   LANIP=$(ip -4 -o addr show "$LANIF" 2>/dev/null | awk '{sub(/\/.*/,"",$4); print $4; exit}')
   if [ -z "$LANIP" ]; then LAN=blocked; LANWHY=nolan; LANDNS=fail; finish_lan; return; fi
   LANSRC=${LANIP%.*}.253; [ "$LANSRC" = "$LANIP" ] && LANSRC=${LANIP%.*}.252
+  # KS: off, set (on in settings, but the VPN is off so it does nothing), armed, blocking
+  uci -q show route_policy | grep -q "\.killswitch='1'" && KS=set
   uci -q show route_policy | awk -F= '{gsub(/\047/,"",$2); s=$1; k=s; sub(/.*\./,"",k); sub(/\.[^.]*$/,"",s); if(k=="enabled")e[s]=$2; if(k=="killswitch")q[s]=$2}
     END {for(s in q) if(q[s]==1 && e[s]==1) f=1; exit !f}' && KS=armed
   ip rule 2>/dev/null | grep -q "iif $LANIF blackhole" && KS=armed
@@ -642,6 +644,7 @@ lan_ip=$LANIP
 killswitch=$KS
 clock=$CLOCK
 clock_off=$CLKOFF
+uplink=$IFACE
 up_type=$UP_TYPE
 up_iface=$BASEIF
 up_dev=$DEV
@@ -671,6 +674,7 @@ temp=$TEMP
 disk=$DISK
 X
     [ ! -f "$D/probe" ] || cat "$D/probe"
+    [ ! -d "$D/probe.lock" ] || echo "probe_running=1"
   } > "$D/status.tmp" && mv "$D/status.tmp" "$W/status.txt"
 }
 
@@ -725,7 +729,7 @@ WAIT=${WAIT:-16}
 mkdir -p "$W"
 
 result() { # result detail
-  { echo "probe=$1"; echo "probe_port=$PORT"; echo "probe_time=$(date +%s)"; } > "$D/probe.tmp" && mv "$D/probe.tmp" "$D/probe"
+  { echo "probe=$1"; echo "probe_port=$PORT"; echo "probe_time=$(date +%s)"; echo "probe_net=$NET"; } > "$D/probe.tmp" && mv "$D/probe.tmp" "$D/probe"
   old=$(cat "$D/probe.last" 2>/dev/null)
   if [ "$old" != "$1 $PORT" ]; then
     echo "$1 $PORT" > "$D/probe.last"
@@ -736,6 +740,7 @@ result() { # result detail
 }
 
 PORT=$1
+NET=""; [ -f "$D/ctx" ] && IFS='|' read -r NET _ < "$D/ctx"
 case "$PORT" in *[!0-9]*) echo "The port must be a number"; exit 2 ;; esac
 sec=$(uci -q show network | sed -n 's/^network\.\(wgclient[0-9]*\)=interface$/\1/p' | head -1)
 peer=$(uci -q get "network.$sec.config")
@@ -786,6 +791,19 @@ if [ "$ok" = 1 ]; then result open "reachable, the VPN server answered"; exit 0;
 result noreply "no answer. Either this network blocks it, or the server or its port forward is down"
 exit 1
 EOF_netmon_wgprobe_sh
+  put "$P/vpntest.cgi" 755 <<'EOF_vpntest_cgi'
+#!/bin/sh
+# "Test now" button on the page. It can only start the fixed VPN port check: it takes no input.
+P=${P:-/root/netmon}
+D=${D:-/tmp/netmon}
+reply() { printf 'Status: %s\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\n\r\n%s\n' "$1" "$2"; exit 0; }
+[ "$REQUEST_METHOD" = POST ] || reply "405 Method Not Allowed" "Use the button on the page"
+# other websites open in your browser must not be able to press the button
+case "$HTTP_ORIGIN" in "http://$HTTP_HOST") ;; *) reply "403 Forbidden" "Not from this page" ;; esac
+[ -d "$D/probe.lock" ] && reply "200 OK" running
+sh "$P/netmon-wgprobe.sh" </dev/null >/dev/null 2>&1 &
+reply "200 OK" started
+EOF_vpntest_cgi
   put "$P/index.html" 644 <<'EOF_index_html'
 <!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -828,6 +846,25 @@ th{color:var(--mut);font-weight:500}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
 .leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:middle}
 .leg i:first-child{margin-left:0}
+.path{background:var(--card);border-radius:10px;padding:12px;margin-bottom:12px;font-size:13px}
+.pr{display:grid;grid-template-columns:minmax(0,auto) minmax(56px,1fr) minmax(0,auto) minmax(56px,1fr) minmax(0,auto) minmax(56px,1fr) minmax(0,auto);align-items:center}
+.nd{background:var(--bg);border:1px solid var(--idle);border-radius:8px;padding:6px 10px;text-align:center;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+.nd b{display:block}.nd span,.lk span{font-size:11px;color:var(--mut)}
+.lk{text-align:center;padding:0 6px;cursor:pointer;--c:var(--idle)}
+.lk:after{content:"";display:block;border-top:3px solid var(--c);margin:3px 0 0}
+.lk.ok{--c:var(--ok)}.lk.warn{--c:var(--warn)}.lk.bad{--c:var(--bad)}
+.lk.bad:after,.lk.off:after{border-top-style:dashed}
+.lk.warn span,.lk.bad span{color:var(--fg)}
+.tun{display:grid;grid-template-columns:auto minmax(56px,1fr) auto;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--bg)}
+@media(max-width:639px){
+ .pr,.tun{grid-template-columns:1fr}
+ .nd{display:flex;justify-content:space-between;align-items:baseline;gap:10px;text-align:left}.nd span{text-align:right}
+ .lk{display:flex;align-items:center;gap:10px;padding:0 0 0 18px;min-height:30px;text-align:left}
+ .lk:after{order:-1;border-top:0;border-left:3px solid var(--c);height:30px;margin:0}
+ .lk.bad:after,.lk.off:after{border-left-style:dashed}
+}
+.vt{border-left:4px solid var(--idle);padding:2px 0 2px 10px}.vt.ok{border-color:var(--ok)}.vt.warn{border-color:var(--warn)}.vt.bad{border-color:var(--bad)}
+.vt b{display:block;font-size:15px}.vt button{background:var(--net);color:#fff;margin-top:8px}.vt button:disabled{opacity:.5;cursor:default}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .chip{font-size:12px;border-radius:99px;padding:2px 9px;background:var(--bg);color:var(--fg);white-space:nowrap}
 .chip:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:var(--idle)}
@@ -848,6 +885,23 @@ a{color:var(--net)}
  <div class="tile" id="tl-dev" data-open="sec-dev"><div class="lab">Devices</div><div class="big" id="dev-big">-</div><div class="small" id="dev-sub"></div></div>
 </div>
 
+<div class="path">
+ <div class="pr">
+  <div class="nd" data-open="sec-dev"><b>Your devices</b><span id="p-dev"></span></div>
+  <div class="lk" id="l-lan" data-open="sec-checks"><span></span></div>
+  <div class="nd" data-open="sec-checks"><b>This router</b><span id="p-rt"></span></div>
+  <div class="lk" id="l-up" data-open="sec-net"><span></span></div>
+  <div class="nd" data-open="sec-net"><b id="p-upn">Upstream</b><span id="p-up"></span></div>
+  <div class="lk" id="l-net" data-open="sec-checks"><span></span></div>
+  <div class="nd" data-open="sec-net"><b>Internet</b><span id="p-net"></span></div>
+ </div>
+ <div class="tun">
+  <div class="nd" data-open="sec-vpn"><b>This router</b><span>VPN tunnel</span></div>
+  <div class="lk" id="l-vpn" data-open="sec-vpn"><span></span></div>
+  <div class="nd" data-open="sec-vpn"><b>VPN server</b><span id="p-vpn"></span></div>
+ </div>
+</div>
+
 <div class="cbox"><div class="ct"><b id="ct1">Internet latency</b><span id="hv1"></span></div><canvas id="c1" style="height:170px"></canvas></div>
 <div class="cbox"><div class="ct"><b id="ct2">Local hop to upstream router</b><span id="hv2"></span></div><canvas id="c2" style="height:90px"></canvas></div>
 <div class="cbox" id="box3"><div class="ct"><b>Through the VPN tunnel</b><span id="hv3"></span></div><canvas id="c3" style="height:90px"></canvas></div>
@@ -865,6 +919,7 @@ a{color:var(--net)}
  <canvas id="c4" style="height:64px"></canvas><div class="leg" id="leg4"></div>
  <table><thead><tr><th>When</th><th>Change</th></tr></thead><tbody id="tc"></tbody></table></details>
 <details id="sec-vpn"><summary>VPN</summary>
+ <div class="vt" id="vt"><b id="vt-big"></b><span id="vt-sub"></span><div><button id="vt-btn">Test now</button> <span class="mut" id="vt-msg"></span></div></div>
  <table><tbody id="tv"></tbody></table></details>
 <details id="sec-net"><summary>Upstream, IP addresses and signal</summary>
  <table><tbody id="tn"></tbody></table>
@@ -1044,7 +1099,7 @@ function render(){
   $('vpn-big').textContent=VPNT[vs]||'n/a';
   $('vpn-sub').textContent=vs==='up'?(net.vpn_ip?'exit '+net.vpn_ip+(net.vpn_loc?' ('+net.vpn_loc+')':''):'handshake '+fmtDur(+net.vpn_hs_age)+' ago'):net.killswitch==='blocking'?'kill switch is blocking devices':vs==='nohs'?'received '+fmtB(net.vpn_rx):'';
   $('tl-vpn').className='tile'+(vs==='up'?(net.vpn_ip&&net.vpn_ip===net.router_ip?' warn':' ok'):VPNBAD.includes(vs)?' bad':vs==='connecting'?' warn':'');
-  checksUI(last);vpnTable();
+  checksUI(last);vpnTable();vpnTestUI();pathUI(last);
   $('n-ev').textContent='('+elog.length+')';
   $('tel').innerHTML=elog.slice().reverse().slice(0,60).map(e=>'<tr><td style="width:34%">'+fmtT(e.t,true)+'</td><td>'+esc(e.x)+'</td></tr>').join('')||'<tr><td>Nothing yet</td></tr>';
   const up=clients.filter(c=>c.st!=='offline');
@@ -1184,12 +1239,58 @@ function checksUI(last){
   add('Devices behind the router',s.lan==='ok'?(s.lan_dns==='ok'?'ok':'bad'):s.lan==='partial'?'warn':'bad','Devices',
     s.lan==='ok'?(s.lan_dns==='ok'?'Can get out, '+(s.lan_via==='vpn'?'through the VPN':'directly, not through the VPN'):'Can get out, but DNS is failing for them'):(s.lan==='partial'?'Some are blocked by ':'Blocked by ')+esc(LANWHY[s.lan_why]||s.lan_why));
   add('This device',dev?(dev.ip&&dev.name?'ok':'bad'):'','This device',!dev?'Testing':dev.ip&&dev.name?'Has internet (tested from this browser)':dev.ip?'Internet works but DNS does not':dev.name?'Has internet, but 1.1.1.1 is blocked':'No internet from this browser');
-  add('Kill switch',s.killswitch==='blocking'?'bad':'',s.killswitch==='blocking'?'Kill switch blocking':'',s.killswitch==='blocking'?'Blocking devices because the VPN is not connected':s.killswitch==='armed'?'Armed: devices will be blocked if the VPN drops':'Not active');
+  add('Kill switch',s.killswitch==='blocking'?'bad':'',s.killswitch==='blocking'?'Kill switch blocking':'',s.killswitch==='blocking'?'Blocking devices because the VPN is not connected':s.killswitch==='armed'?'Armed: devices will be blocked if the VPN drops':s.killswitch==='set'?'On in settings. It starts working when you turn the VPN on.':'Off');
   add('Clock',s.clock==='synced'?'ok':s.clock==='wrong'?'bad':'warn',s.clock==='synced'?'Clock':s.clock==='wrong'?'Clock wrong':'Clock not synced',
     s.clock==='synced'?'Synced':s.clock==='wrong'?'Off by '+fmtDur(Math.abs(+s.clock_off))+'. Set it in the router admin page.':'Not syncing with a time server'+(s.clock_off!==''&&s.clock_off!==undefined?', but correct right now (within '+Math.max(1,Math.abs(+s.clock_off))+' s)':''));
   $('chips').innerHTML=k.filter(x=>x.short).map(x=>'<span class="chip '+x.c+'">'+esc(x.short)+'</span>').join('');
   $('tk').innerHTML=k.map(x=>'<tr><td style="width:42%"><span class="dot" style="background:var(--'+(x.c||'idle')+')"></span>'+esc(x.n)+'</td><td>'+x.long+'</td></tr>').join('')
     +kvRow('Router health',esc('load '+(s.load||'?')+', memory '+(s.mem||'?')+'%, '+(s.temp||'?')+' °C, storage '+(s.disk||'?')+'% used'));
+}
+const probeFresh=s=>s.probe&&s.probe_net===s.uplink&&nowR()-s.probe_time<21600;
+function vpnVerdict(s){ // would the VPN work on this network?
+  const ks=s.killswitch!=='off',cut=ks?' The kill switch is on in settings, so turning the VPN on here would cut off every device.':'';
+  if(s.vpn_state==='up')return {c:'ok',b:'Working on this network',t:'Connected. '+(ks?'The kill switch is protecting your devices.':'It is safe to turn the kill switch on here.')};
+  if(s.vpn_state==='connecting')return {c:'warn',b:'Connecting',t:'Waiting for the VPN server to answer.'};
+  if(s.vpn_state!=='off')return {c:'bad',b:'Not working on this network',t:'The VPN is on, but the server is not answering.'+(s.killswitch==='blocking'?' The kill switch is blocking your devices. Turn the VPN off to get them back online.':'')};
+  if(!s.probe||s.probe_net!==s.uplink)return {c:'',b:'Not tested on this network',t:s.probe?'The last test was on a different network.':'Test it before you turn the VPN on.'};
+  const ago=' Tested '+fmtDur(Math.max(0,nowR()-s.probe_time))+' ago.',old=probeFresh(s)?'':' That was a while ago, so test again.';
+  if(s.probe==='open')return {c:old?'warn':'ok',b:'The VPN should work here',t:'Your VPN server answered on UDP port '+s.probe_port+'.'+ago+old+(ks?' You can turn the VPN on; the kill switch comes on with it.':' You can turn the VPN and the kill switch on.')};
+  if(s.probe==='dns')return {c:'bad',b:'Could not test',t:'The VPN server name could not be looked up.'+ago};
+  return {c:'bad',b:'The VPN will probably not work here',t:'No answer on UDP port '+s.probe_port+'. This network may block it, or your VPN server may be down.'+ago+old+cut};
+}
+let testing=0;
+function vpnTestUI(){
+  const s=net,v=vpnVerdict(s),run=s.probe_running==='1'||Date.now()<testing;
+  $('vt').className='vt'+(run?'':v.c?' '+v.c:'');$('vt-big').textContent=run?'Testing':v.b;$('vt-sub').textContent=run?'Asking your VPN server to answer. This takes up to 20 seconds.':v.t;
+  $('vt-btn').style.display=s.vpn_state==='off'?'':'none';$('vt-btn').disabled=run;
+}
+$('vt-btn').onclick=async()=>{
+  testing=Date.now()+12000;$('vt-msg').textContent='';vpnTestUI();
+  try{const r=await fetch('cgi-bin/vpntest',{method:'POST'});if(!r.ok)throw 0}
+  catch(e){testing=0;$('vt-msg').textContent='Could not start the test.';vpnTestUI()}
+};
+function pathUI(last){
+  const s=net,w=win((useLive?L.filter(r=>r.t>=nowR()-120):M.slice(-2))),lk=(id,c,t)=>{$(id).className='lk'+(c?' '+c:'');$(id).firstElementChild.textContent=t};
+  const on=clients.filter(c=>c.st!=='offline').length,up=s.state&&s.state!=='U',sig=last&&!isNaN(last.s)?last.s+' dBm':'';
+  $('p-dev').textContent=on+' online';$('p-rt').textContent=s.lan_ip||'';
+  $('p-upn').textContent=up?(s.up_name||TYPES[s.up_type]||'Upstream'):'No uplink';$('p-up').textContent=s.up_gw||'';
+  $('p-net').textContent=s.router_ip?s.router_ip+(s.router_loc?' ('+s.router_loc+')':''):'';
+  if(!s.state){for(const i of ['l-lan','l-up','l-net','l-vpn'])lk(i,'','');return}
+  if(s.lan==='blocked')lk('l-lan','bad',s.lan_why==='killswitch'?'Blocked by kill switch':'Blocked');
+  else if(s.lan==='partial')lk('l-lan','warn','Some blocked');
+  else if(s.lan_dns==='fail')lk('l-lan','bad','No DNS');
+  else lk('l-lan','ok','OK');
+  const mute=w.gwLoss>=99&&(s.state==='O'||w.loss<50); // some upstream routers never answer ping
+  if(!up)lk('l-up','bad','Not joined');
+  else if(mute)lk('l-up',s.state==='O'?'ok':'',[sig,'does not answer ping'].filter(Boolean).join(', '));
+  else lk('l-up',w.gwLoss>=20?'bad':w.gwLoss>=5||w.gwHi>=120?'warn':'ok',[sig,pct(w.gwLoss)+' loss',fmtMs(w.gwAvg)].filter(Boolean).join(', '));
+  const N={P:'Sign-in needed',N:'No internet',D:'DNS failing',W:'Web blocked',U:'-'};
+  if(s.state!=='O')lk('l-net','bad',N[s.state]||'?');
+  else lk('l-net',w.loss>=20?'bad':w.loss>=5||w.hi>=200?'warn':'ok',pct(w.loss)+' loss, '+fmtMs(w.avg));
+  const vs=s.vpn_state;$('p-vpn').textContent=s.vpn_endpoint||(s.vpn_ip?'exit '+s.vpn_ip:'');
+  if(vs==='up')lk('l-vpn',w.vLoss>=20?'bad':w.vLoss>=5||w.vHi>=400?'warn':'ok',isFinite(w.vLoss)?pct(w.vLoss)+' loss, '+fmtMs(w.vAvg):'Connected');
+  else if(vs==='off')lk('l-vpn','off','Off'+(probeFresh(s)?(s.probe==='open'?', should work here':s.probe==='noreply'?', no answer when tested here':''):''));
+  else lk('l-vpn',vs==='connecting'?'warn':'bad',VPNT[vs]||'?');
 }
 function vpnTable(){
   const s=net;let h=kvRow('State',esc(VPNT[s.vpn_state]||'unknown'));
@@ -1199,9 +1300,8 @@ function vpnTable(){
     if(s.vpn_endpoint)h+=kvRow('Server',esc(s.vpn_endpoint));
   }
   h+=kvRow('Exit IP',esc(s.vpn_state==='up'?ipText(s.vpn_ip,s.vpn_loc,s.vpn_colo):'n/a'));
-  h+=kvRow('Kill switch',esc({off:'Not active',armed:'Armed',blocking:'Blocking devices'}[s.killswitch]||'unknown'));
+  h+=kvRow('Kill switch',esc({off:'Off',set:'On in settings, but it does nothing while the VPN is off',armed:'Armed',blocking:'Blocking devices'}[s.killswitch]||'unknown'));
   if(s.vpn_state==='nohs')h+=kvRow('What this means','The server never answered. This network may block UDP, or the server may be down. If the VPN works from another network, it is this one.');
-  h+=kvRow('Server port with VPN off',s.probe?esc('UDP '+s.probe_port+': '+({open:'reachable',noreply:'no answer',dns:'server name lookup failed'}[s.probe]||s.probe)+', checked '+fmtDur(Math.max(0,nowR()-s.probe_time))+' ago'):'Not tested. Run <code>netmon-wgprobe.sh</code> (see README).');
   $('tv').innerHTML=h;
 }
 function ipText(ip,loc,colo){return ip?ip+(loc?' ('+loc+(colo?', '+colo:'')+')':''):'not known yet'}
@@ -1351,9 +1451,10 @@ start_service() {
     [ -f "$P/$f" ] && [ ! -f "$W/$f" ] && cp "$P/$f" "$W/$f"
   done
   cp "$P/index.html" "$W/index.html"
+  mkdir -p "$W/cgi-bin"; cp "$P/vpntest.cgi" "$W/cgi-bin/vpntest"; chmod 755 "$W/cgi-bin/vpntest"
   # LAN address only, so the page is never offered to the network the router has joined
   ip=$(uci -q get network.lan.ipaddr); ip=${ip%%/*}
-  run web /usr/sbin/uhttpd -f -p "${ip:-192.168.8.1}:8081" -h "$W" -t 30
+  run web /usr/sbin/uhttpd -f -p "${ip:-192.168.8.1}:8081" -h "$W" -x /cgi-bin -t 30
   run checks /bin/sh "$P/netmon-checks.sh"
   run sampler /bin/sh "$P/netmon-sampler.sh"
 }

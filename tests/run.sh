@@ -144,6 +144,16 @@ rm -f "$W/status.txt"
 ( . src/netmon-checks.sh; check_sys() { :; }; write_diag() { [ "$TICK" -lt 2 ] || exit 0; }; due() { true; }; main ) 2> "$T/err"
 is "main loop runs and publishes status" "$(grep -c '^state=' "$W/status.txt" 2>/dev/null) $(cat "$T/err")" "1 "
 
+# ---------- test button
+mkdir -p "$T/p"; echo 'touch "$D/ran"' > "$T/p/netmon-wgprobe.sh"
+cgi() { rm -f "$D/ran"; REQUEST_METHOD=$1 HTTP_HOST=r:8081 HTTP_ORIGIN=$2 sh src/vpntest.cgi | head -1 | tr -d '\r'; }
+is "button: GET refused" "$(cgi GET http://r:8081)" "Status: 405 Method Not Allowed"
+is "button: other sites refused" "$(cgi POST http://evil.example)" "Status: 403 Forbidden"
+is "button: starts from the page" "$(cgi POST http://r:8081)" "Status: 200 OK"
+printf "route_policy.@rule[0].enabled='0'\nroute_policy.@rule[0].killswitch='1'\n" > "$FAKE/policy"; echo 1 > "$FAKE/disabled"; : > "$FAKE/mangle"; : > "$FAKE/rule"; echo apcli0 > "$FAKE/route.0"
+echo "*** Can't find x: No answer" > "$FAKE/dns"
+is "kill switch on in settings, VPN off" "$(lan)" "ok//uplink/ok/set/off"
+
 # ---------- installer ----------
 sh build.sh "$T/install.sh" >/dev/null && cmp -s install.sh "$T/install.sh"; is "install.sh matches src/" $? 0
 for s in src/*.sh; do case $s in *install*) ;; *) sh -n "$s" || fail=1 ;; esac; done

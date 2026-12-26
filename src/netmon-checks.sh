@@ -211,6 +211,8 @@ check_lan() {
   LANIP=$(ip -4 -o addr show "$LANIF" 2>/dev/null | awk '{sub(/\/.*/,"",$4); print $4; exit}')
   if [ -z "$LANIP" ]; then LAN=blocked; LANWHY=nolan; LANDNS=fail; finish_lan; return; fi
   LANSRC=${LANIP%.*}.253; [ "$LANSRC" = "$LANIP" ] && LANSRC=${LANIP%.*}.252
+  # KS: off, set (on in settings, but the VPN is off so it does nothing), armed, blocking
+  uci -q show route_policy | grep -q "\.killswitch='1'" && KS=set
   uci -q show route_policy | awk -F= '{gsub(/\047/,"",$2); s=$1; k=s; sub(/.*\./,"",k); sub(/\.[^.]*$/,"",s); if(k=="enabled")e[s]=$2; if(k=="killswitch")q[s]=$2}
     END {for(s in q) if(q[s]==1 && e[s]==1) f=1; exit !f}' && KS=armed
   ip rule 2>/dev/null | grep -q "iif $LANIF blackhole" && KS=armed
@@ -430,6 +432,7 @@ lan_ip=$LANIP
 killswitch=$KS
 clock=$CLOCK
 clock_off=$CLKOFF
+uplink=$IFACE
 up_type=$UP_TYPE
 up_iface=$BASEIF
 up_dev=$DEV
@@ -459,6 +462,7 @@ temp=$TEMP
 disk=$DISK
 X
     [ ! -f "$D/probe" ] || cat "$D/probe"
+    [ ! -d "$D/probe.lock" ] || echo "probe_running=1"
   } > "$D/status.tmp" && mv "$D/status.tmp" "$W/status.txt"
 }
 

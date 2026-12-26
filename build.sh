@@ -11,6 +11,7 @@ embed() { # source destination mode
 {
   cat src/install.head
   for f in netmon-sampler.sh netmon-checks.sh netmon-wgprobe.sh; do embed "src/$f" "\"\$P/$f\"" 755; done
+  embed src/vpntest.cgi '"$P/vpntest.cgi"' 755
   embed src/index.html '"$P/index.html"' 644
   embed src/netmon.conf.example '"$P/netmon.conf.example"' 644
   embed src/netmon.init /etc/init.d/netmon 755

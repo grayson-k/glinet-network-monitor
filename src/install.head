@@ -27,7 +27,7 @@ uninstall() {
   rm -rf /tmp/netmon
   [ -f "$SU" ] && sed -i '\#^/root/netmon$#d; \#^/etc/init.d/netmon$#d; \#^/etc/rc.d/[SK][0-9]*netmon$#d' "$SU"
   if [ "$1" = purge ]; then rm -rf /root/netmon; echo "Removed netmon, its history and its settings."
-  else rm -f "${P:?}"/netmon-*.sh "${P:?}/index.html"; echo "Removed netmon. History and settings are still in $P."; fi
+  else rm -f "${P:?}"/netmon-*.sh "${P:?}/index.html" "${P:?}/vpntest.cgi"; echo "Removed netmon. History and settings are still in $P."; fi
 }
 
 put() { # file mode: replace in one step, so an interrupted copy never leaves half a file

@@ -14,7 +14,7 @@ WAIT=${WAIT:-16}
 mkdir -p "$W"
 
 result() { # result detail
-  { echo "probe=$1"; echo "probe_port=$PORT"; echo "probe_time=$(date +%s)"; } > "$D/probe.tmp" && mv "$D/probe.tmp" "$D/probe"
+  { echo "probe=$1"; echo "probe_port=$PORT"; echo "probe_time=$(date +%s)"; echo "probe_net=$NET"; } > "$D/probe.tmp" && mv "$D/probe.tmp" "$D/probe"
   old=$(cat "$D/probe.last" 2>/dev/null)
   if [ "$old" != "$1 $PORT" ]; then
     echo "$1 $PORT" > "$D/probe.last"
@@ -25,6 +25,7 @@ result() { # result detail
 }
 
 PORT=$1
+NET=""; [ -f "$D/ctx" ] && IFS='|' read -r NET _ < "$D/ctx"
 case "$PORT" in *[!0-9]*) echo "The port must be a number"; exit 2 ;; esac
 sec=$(uci -q show network | sed -n 's/^network\.\(wgclient[0-9]*\)=interface$/\1/p' | head -1)
 peer=$(uci -q get "network.$sec.config")

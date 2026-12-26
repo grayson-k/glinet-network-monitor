@@ -22,9 +22,10 @@ start_service() {
     [ -f "$P/$f" ] && [ ! -f "$W/$f" ] && cp "$P/$f" "$W/$f"
   done
   cp "$P/index.html" "$W/index.html"
+  mkdir -p "$W/cgi-bin"; cp "$P/vpntest.cgi" "$W/cgi-bin/vpntest"; chmod 755 "$W/cgi-bin/vpntest"
   # LAN address only, so the page is never offered to the network the router has joined
   ip=$(uci -q get network.lan.ipaddr); ip=${ip%%/*}
-  run web /usr/sbin/uhttpd -f -p "${ip:-192.168.8.1}:8081" -h "$W" -t 30
+  run web /usr/sbin/uhttpd -f -p "${ip:-192.168.8.1}:8081" -h "$W" -x /cgi-bin -t 30
   run checks /bin/sh "$P/netmon-checks.sh"
   run sampler /bin/sh "$P/netmon-sampler.sh"
 }
