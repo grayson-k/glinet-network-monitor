@@ -943,7 +943,7 @@ let BAD=150;
 const bool=v=>v===undefined||v===''?null:v==='1';
 // mode t: ping is blocked on this network, so only the TCP check on target 1 counts
 const isDown=r=>r.md==='t'?r.l1>=100:r.l1>=100&&r.l2>=100;
-let range=900,T1='1.1.1.1',T2='8.8.8.8',T3='',skew=0,dev=null,elog=[],net={},clients=[],events=[],L=[],M=[],useLive=true,timer=null,lastM=0,STEP=1,GAP=10;
+let loaded=false,range=900,T1='1.1.1.1',T2='8.8.8.8',T3='',skew=0,dev=null,elog=[],net={},clients=[],events=[],L=[],M=[],useLive=true,timer=null,lastM=0,STEP=1,GAP=10;
 const colorOf={},PAL=['#2563eb','#f59e0b','#10b981','#ec4899','#8b5cf6','#06b6d4','#ef4444'];
 function col(k){if(!(k in colorOf))colorOf[k]=PAL[Object.keys(colorOf).length%PAL.length];return colorOf[k]}
 function fmtMs(v){if(v==null||!isFinite(v))return '-';return v>=1000?(v/1000).toFixed(1)+' s':Math.round(v)+' ms'}
@@ -989,7 +989,7 @@ async function load(){
   try{clients=parseClients(await get('clients.txt'))}catch(e){clients=[]}
   try{events=parseEvents(await get('devices.txt'))}catch(e){events=[]}
   try{elog=parseLog(await get('events.log'))}catch(e){elog=[]}
-  render();
+  loaded=true;render();
   timer=setTimeout(load,lm?5000:30000);
 }
 
@@ -999,7 +999,7 @@ async function testDevice(){
   const hit=async u=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),5000);
     try{await fetch(u+'?'+Date.now(),{mode:'no-cors',cache:'no-store',signal:c.signal});return true}catch(e){return false}finally{clearTimeout(t)}};
   const [ip,name]=await Promise.all([hit('https://1.1.1.1/cdn-cgi/trace'),hit('https://www.gstatic.com/generate_204')]);
-  dev={ip,name};render()}
+  dev={ip,name};if(loaded)render()}
 const nowR=()=>Date.now()/1000+skew; // router time, so a wrong router clock does not blank the page
 
 /* ---------- analysis ---------- */
@@ -1283,9 +1283,11 @@ function pathUI(last){
   const mute=w.gwLoss>=99&&(s.state==='O'||w.loss<50); // some upstream routers never answer ping
   if(!up)lk('l-up','bad','Not joined');
   else if(mute)lk('l-up',s.state==='O'?'ok':'',[sig,'does not answer ping'].filter(Boolean).join(', '));
+  else if(!isFinite(w.gwLoss))lk('l-up','',sig||'No measurements yet');
   else lk('l-up',w.gwLoss>=20?'bad':w.gwLoss>=5||w.gwHi>=120?'warn':'ok',[sig,pct(w.gwLoss)+' loss',fmtMs(w.gwAvg)].filter(Boolean).join(', '));
   const N={P:'Sign-in needed',N:'No internet',D:'DNS failing',W:'Web blocked',U:'-'};
   if(s.state!=='O')lk('l-net','bad',N[s.state]||'?');
+  else if(!isFinite(w.loss))lk('l-net','','No measurements yet');
   else lk('l-net',w.loss>=20?'bad':w.loss>=5||w.hi>=200?'warn':'ok',pct(w.loss)+' loss, '+fmtMs(w.avg));
   const vs=s.vpn_state;$('p-vpn').textContent=s.vpn_endpoint||(s.vpn_ip?'exit '+s.vpn_ip:'');
   if(vs==='up')lk('l-vpn',w.vLoss>=20?'bad':w.vLoss>=5||w.vHi>=400?'warn':'ok',isFinite(w.vLoss)?pct(w.vLoss)+' loss, '+fmtMs(w.vAvg):'Connected');

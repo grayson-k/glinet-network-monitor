@@ -39,6 +39,7 @@ const base='state=O\nhttp=ok\ndns=ok\nlan=ok\nlan_dns=ok\nlan_via=uplink\nvpn_st
   e=(await page(k,ping)).els;
   is('path: kill switch shown at the devices link',e['l-lan'].className+' '+e['l-lan'].firstElementChild.textContent,'lk bad Blocked by kill switch');
   is('path: internet link still fine',e['l-net'].className,'lk ok');
+  is('path: no measurements is not shown as OK',(await page(base,()=>'')).els['l-net'].className,'lk');
   is('path: silent gateway is not a fault',(await page(base,t=>t+',,20,21,,-50,wwan,0,,,x,O,p')).els['l-up'].className,'lk ok');
   is('page: text is escaped',p.els['tel'].innerHTML.includes('a &lt;b&gt;'),true);
   is('page: debug text has the new checks',/LAN devices: ok/.test(p.text)&&/EVENT LOG/.test(p.text)&&!/undefined|NaN/.test(p.text),true);
