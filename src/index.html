@@ -1,0 +1,514 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Net Monitor</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#6b7280;--card:#f3f4f6;--ok:#16a34a;--warn:#d97706;--bad:#dc2626;--idle:#9ca3af;--net:#2563eb;--gw:#0d9488;--vpn:#9333ea}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--mut:#9ca3af;--card:#1d1d1f}}
+*{box-sizing:border-box}
+body{margin:0;padding:14px;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,sans-serif;max-width:900px;margin:auto}
+h1{font-size:18px;margin:0}
+.sub{color:var(--mut);font-size:12px;margin:2px 0 10px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+button{border:0;border-radius:8px;padding:6px 12px;background:var(--card);color:var(--fg);font:inherit;cursor:pointer}
+button.on{background:var(--net);color:#fff}
+button.copy{background:var(--fg);color:var(--bg);font-weight:600;font-size:13px}
+.btns{display:flex;gap:6px}
+.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px}
+@media(min-width:640px){.tiles{grid-template-columns:repeat(3,1fr)}}
+.tile{background:var(--card);border-radius:10px;padding:10px 12px;border-left:5px solid var(--idle);cursor:pointer;min-width:0}
+.tile.wide{grid-column:1/-1}
+.tile.ok{border-left-color:var(--ok)}.tile.warn{border-left-color:var(--warn)}.tile.bad{border-left-color:var(--bad)}
+.lab{font-size:12px;color:var(--mut)}
+.big{font-size:24px;font-weight:700;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile.wide .big{font-size:26px}
+.small{font-size:12px;color:var(--mut);min-height:16px}
+.tile.wide .small{font-size:13px;color:var(--fg)}
+.cbox{margin-bottom:10px}
+.ct{display:flex;justify-content:space-between;gap:8px;font-size:13px;margin:0 2px 3px}
+.ct span{color:var(--mut);font-size:12px;text-align:right}
+canvas{width:100%;display:block;background:var(--card);border-radius:10px}
+.leg{font-size:12px;color:var(--mut);margin:2px 2px 10px}
+details{background:var(--card);border-radius:10px;margin:8px 0;padding:0 12px}
+summary{padding:10px 0;cursor:pointer;font-weight:600;font-size:14px}
+summary .cnt{font-weight:400;color:var(--mut);margin-left:6px}
+details>*:not(summary){margin-bottom:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{text-align:left;padding:5px 4px;border-bottom:1px solid var(--bg);vertical-align:top}
+th{color:var(--mut);font-weight:500}
+.mut{color:var(--mut);font-size:11px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:middle}
+.leg i:first-child{margin-left:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{font-size:12px;border-radius:99px;padding:2px 9px;background:var(--bg);color:var(--fg);white-space:nowrap}
+.chip:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:var(--idle)}
+.chip.ok:before{background:var(--ok)}.chip.warn:before{background:var(--warn)}.chip.bad:before{background:var(--bad)}
+a{color:var(--net)}
+#dbg{display:none;width:100%;height:140px;font:12px monospace;background:var(--card);color:var(--fg);border:0;border-radius:8px;padding:8px;margin-top:6px}
+#toast{color:var(--ok);font-size:13px;margin-left:8px}
+</style></head><body>
+<div class="row"><div><h1>Connection monitor</h1><div class="sub" id="sub">loading...</div></div>
+ <div class="btns" id="btns"><button data-r="900" class="on">15m</button><button data-r="3600">1h</button><button data-r="21600">6h</button><button data-r="86400">24h</button><button data-r="604800">7d</button></div></div>
+
+<div class="tiles">
+ <div class="tile wide" data-open="sec-checks"><div class="lab">Connection</div><div class="big" id="st-big">-</div><div class="small" id="st-sub"></div><div class="chips" id="chips"></div></div>
+ <div class="tile" id="tl-lat" data-open="sec-more"><div class="lab">Latency (avg)</div><div class="big" id="lat-big">-</div><div class="small" id="lat-sub"></div></div>
+ <div class="tile" id="tl-loss" data-open="sec-more"><div class="lab">Packet loss</div><div class="big" id="loss-big">-</div><div class="small" id="loss-sub"></div></div>
+ <div class="tile" id="tl-up" data-open="sec-net"><div class="lab">Uplink</div><div class="big" id="up-big">-</div><div class="small" id="up-sub"></div></div>
+ <div class="tile" id="tl-vpn" data-open="sec-vpn"><div class="lab">VPN</div><div class="big" id="vpn-big">-</div><div class="small" id="vpn-sub"></div></div>
+ <div class="tile" id="tl-dev" data-open="sec-dev"><div class="lab">Devices</div><div class="big" id="dev-big">-</div><div class="small" id="dev-sub"></div></div>
+</div>
+
+<div class="cbox"><div class="ct"><b id="ct1">Internet latency</b><span id="hv1"></span></div><canvas id="c1" style="height:170px"></canvas></div>
+<div class="cbox"><div class="ct"><b id="ct2">Local hop to upstream router</b><span id="hv2"></span></div><canvas id="c2" style="height:90px"></canvas></div>
+<div class="cbox" id="box3"><div class="ct"><b>Through the VPN tunnel</b><span id="hv3"></span></div><canvas id="c3" style="height:90px"></canvas></div>
+<div class="leg"><i style="background:var(--net)"></i>average<i style="background:var(--net);opacity:.35"></i>worst sample<i style="background:var(--bad)"></i>lost pings, red triangle = off the scale<span id="legx"></span></div>
+
+<details id="sec-checks"><summary>Checks</summary>
+ <table><tbody id="tk"></tbody></table></details>
+<details id="sec-events"><summary>Event log <span class="cnt" id="n-ev"></span></summary>
+ <table><tbody id="tel"></tbody></table></details>
+<details id="sec-problems"><summary>Problem periods <span class="cnt" id="n-prob"></span></summary>
+ <table><thead><tr><th>When</th><th>Worst</th><th>Loss</th><th>Likely cause</th></tr></thead><tbody id="tp"></tbody></table></details>
+<details id="sec-outages"><summary>Outages <span class="cnt" id="n-out"></span></summary>
+ <table><thead><tr><th>Started</th><th>Duration</th><th>Type</th></tr></thead><tbody id="tb"></tbody></table></details>
+<details id="sec-path"><summary>Uplink and VPN timeline <span class="cnt" id="n-path"></span></summary>
+ <canvas id="c4" style="height:64px"></canvas><div class="leg" id="leg4"></div>
+ <table><thead><tr><th>When</th><th>Change</th></tr></thead><tbody id="tc"></tbody></table></details>
+<details id="sec-vpn"><summary>VPN</summary>
+ <table><tbody id="tv"></tbody></table></details>
+<details id="sec-net"><summary>Upstream, IP addresses and signal</summary>
+ <table><tbody id="tn"></tbody></table>
+ <canvas id="c5" style="height:110px"></canvas><div class="leg">Wi-Fi uplink signal (dBm)</div></details>
+<details id="sec-dev"><summary>Devices <span class="cnt" id="n-dev"></span></summary>
+ <table><thead><tr><th>Device</th><th>IP</th><th>Type</th><th>Signal</th><th>Status</th></tr></thead><tbody id="tcl"></tbody></table>
+ <div class="mut">Recent activity (kept in RAM only)</div><table><tbody id="tev"></tbody></table></details>
+<details id="sec-more"><summary>All targets in this range</summary>
+ <table><thead><tr><th>Target</th><th>Loss</th><th>Avg</th><th>Worst</th></tr></thead><tbody id="tt"></tbody></table>
+ <div class="mut" id="tjit"></div></details>
+
+<div style="margin-top:12px"><button class="copy" id="copy">Copy debug info</button><span id="toast"></span></div>
+<textarea id="dbg" readonly></textarea>
+
+<script>
+const $=id=>document.getElementById(id);
+const num=v=>(v===undefined||v===''||v==='x')?NaN:+v;
+const esc=t=>String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let BAD=150;
+const bool=v=>v===undefined||v===''?null:v==='1';
+// mode t: ping is blocked on this network, so only the TCP check on target 1 counts
+const isDown=r=>r.md==='t'?r.l1>=100:r.l1>=100&&r.l2>=100;
+let range=900,T1='1.1.1.1',T2='8.8.8.8',T3='',skew=0,dev=null,elog=[],net={},clients=[],events=[],L=[],M=[],useLive=true,timer=null,lastM=0,STEP=1,GAP=10;
+const colorOf={},PAL=['#2563eb','#f59e0b','#10b981','#ec4899','#8b5cf6','#06b6d4','#ef4444'];
+function col(k){if(!(k in colorOf))colorOf[k]=PAL[Object.keys(colorOf).length%PAL.length];return colorOf[k]}
+function fmtMs(v){if(v==null||!isFinite(v))return '-';return v>=1000?(v/1000).toFixed(1)+' s':Math.round(v)+' ms'}
+function fmtDur(s){s=Math.round(s);if(s<60)return s+'s';if(s<3600)return Math.round(s/60)+' min';return Math.floor(s/3600)+'h '+Math.round(s%3600/60)+'m'}
+function clock(t,sec){return new Date(t*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:sec?'2-digit':undefined})}
+function fmtT(t,sec){const o={month:'short',day:'numeric',hour:'numeric',minute:'2-digit'};if(sec)o.second='2-digit';return new Date(t*1000).toLocaleString([],o)}
+function axisT(t){return range>86400?new Date(t*1000).toLocaleString([],{month:'short',day:'numeric',hour:'numeric'}):clock(t,range<=900)}
+function pct(v){return isFinite(v)?(v>=10?Math.round(v):v.toFixed(1))+'%':'-'}
+function vals(rs,k){const o=[];for(const r of rs){const v=r[k];if(v!=null&&isFinite(v))o.push(v)}return o}
+function mean(a){return a.length?a.reduce((x,y)=>x+y,0)/a.length:NaN}
+function pctl(a,p){if(!a.length)return NaN;const s=a.slice().sort((x,y)=>x-y);return s[Math.min(s.length-1,Math.floor(p*s.length))]}
+function maxOf(a){return a.length?Math.max.apply(null,a):NaN}
+
+function parseMin(t){return t.trim().split('\n').map(l=>{const a=l.split(','),n=i=>num(a[i]),vl=n(20);
+ return{t:+a[0],gl:n(1),gm:n(2),l1:n(3),m1:n(4),l2:n(5),m2:n(6),s:n(7),i:a[8]||null,v:bool(a[9]),ip:a[10]||'',l3:n(11),m3:n(12),vip:a[13]||'',gmx:n(14),m1x:n(15),m2x:n(16),p95:n(17),jit:n(18),bad:n(19),vl:isNaN(vl)?null:vl,vm:n(21),vmx:n(22),hm:n(23),dm:n(24),st:a[25]||'',md:a[26]||'p',hs:n(27),rx:n(28)}}).filter(r=>r.t>0).sort((a,b)=>a.t-b.t)}
+function parseLive(t){return t.trim().split('\n').map(l=>{const a=l.split(','),g=num(a[1]),p1=num(a[2]),p2=num(a[3]),p3=num(a[4]),lo=v=>isNaN(v)?100:0;
+ const vx=a[10]===undefined||a[10]==='x',vm=vx?NaN:num(a[10]);
+ return{t:+a[0],gm:g,gmx:g,gl:lo(g),m1:p1,m1x:p1,l1:lo(p1),m2:p2,m2x:p2,l2:lo(p2),m3:p3,l3:lo(p3),s:num(a[5]),i:a[6]||null,v:bool(a[7]),ip:a[8]||'',vip:a[9]||'',p95:NaN,jit:NaN,
+  bad:(isNaN(p1)||isNaN(p2)||p1>=BAD||p2>=BAD)?1:0,vl:vx?null:(isNaN(vm)?100:0),vm:vm,vmx:vm,st:a[11]||'',md:a[12]||'p'}}).filter(r=>r.t>0).sort((a,b)=>a.t-b.t).map(tcpRow)}
+function tcpRow(r,i,all){
+  if(r.md==='t'){r.l2=NaN;r.bad=r.l1>=100||r.m1>=BAD?1:0;return r}
+  // pings lost just before the switch to TCP were blocked, not an outage
+  if(isDown(r)){let j=i;while(j<all.length&&j-i<90&&all[j].md==='p'&&isNaN(all[j].m1)&&isNaN(all[j].m2))j++;
+    if(all[j]&&all[j].md==='t'&&all[j].st==='O')r.l1=r.l2=NaN,r.bad=0}
+  return r}
+function kv(t){const o={};t.split('\n').forEach(l=>{const i=l.indexOf('=');if(i>0)o[l.slice(0,i)]=l.slice(i+1)});return o}
+function parseClients(t){return t.trim().split('\n').map(l=>l.split('|')).filter(a=>a.length>=8&&a[0]!=='mac').map(a=>({mac:a[0],ip:a[1],name:a[2],type:a[3],sig:a[4],st:a[5],since:+a[6],last:+a[7]})).sort((x,y)=>{const o={online:0,idle:1,offline:2};return (o[x.st]-o[y.st])||((x.name||x.mac)>(y.name||y.mac)?1:-1)})}
+function parseEvents(t){return t.trim().split('\n').map(l=>l.split('|')).filter(a=>a.length>=6&&+a[0]>0).map(a=>({t:+a[0],kind:a[1],mac:a[2],name:a[3],ip:a[4],type:a[5]}))}
+async function get(u){const r=await fetch(u+'?'+Date.now());if(!r.ok)throw 0;const d=Date.parse(r.headers.get('date'));if(d)skew=(d-Date.now())/1000;return r.text()}
+async function loadMin(n){try{return parseMin(await get(n))}catch(e){return null}}
+async function load(){
+  clearTimeout(timer);
+  const lm=range<=3600,now=Date.now();
+  try{net=kv(await get('status.txt'))}catch(e){net={}}
+  T1=net.t1||T1;T2=net.t2||T2;T3=net.t3||'';BAD=+net.bad_ms||150;
+  if(lm){
+    try{L=parseLive(await get('live.csv'))}catch(e){L=[]}
+    if(now-lastM>60000||!M.length){M=(await loadMin('recent.csv'))||(await loadMin('log.csv'))||[];lastM=now}
+  }else{
+    L=[];M=(range<=86400&&await loadMin('day.csv'))||(await loadMin('log.csv'))||[];lastM=now;
+  }
+  useLive=lm&&L.length>0;
+  try{clients=parseClients(await get('clients.txt'))}catch(e){clients=[]}
+  try{events=parseEvents(await get('devices.txt'))}catch(e){events=[]}
+  try{elog=parseLog(await get('events.log'))}catch(e){elog=[]}
+  render();
+  timer=setTimeout(load,lm?5000:30000);
+}
+
+function parseLog(t){return t.trim().split('\n').map(l=>l.split('|')).filter(a=>+a[0]>0).map(a=>({t:+a[0],k:a[1],x:a.slice(2).join('|')}))}
+// The router cannot fully stand in for a device behind it, so this browser tests its own path too.
+async function testDevice(){
+  const hit=async u=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),5000);
+    try{await fetch(u+'?'+Date.now(),{mode:'no-cors',cache:'no-store',signal:c.signal});return true}catch(e){return false}finally{clearTimeout(t)}};
+  const [ip,name]=await Promise.all([hit('https://1.1.1.1/cdn-cgi/trace'),hit('https://www.gstatic.com/generate_204')]);
+  dev={ip,name};render()}
+const nowR=()=>Date.now()/1000+skew; // router time, so a wrong router clock does not blank the page
+
+/* ---------- analysis ---------- */
+function outagesOf(rs,step,gap){
+  const minLen=step===1?3:1,out=[];let cur=null,prev=null;
+  const close=(e,ong)=>{if(cur){cur.end=e;if(ong)cur.ongoing=true;if(cur.end-cur.start>=minLen)out.push(cur);cur=null}};
+  for(const r of rs){
+    if(prev&&r.t-prev.t>gap){close(prev.t+step);out.push({gap:true,start:prev.t+step,end:r.t})}
+    if(isDown(r)){if(!cur)cur={start:r.t}}else close(r.t);
+    prev=r;
+  }
+  if(prev)close(prev.t+step,true);
+  return out;
+}
+function changesOf(rs){
+  const ev=[];let p=null;
+  for(const r of rs){
+    if(r.i===null)continue;
+    if(p){
+      if(r.i!==p.i)ev.push([r.t,'Uplink: '+p.i+' to '+r.i]);
+      if(r.v!==p.v)ev.push([r.t,r.v?'VPN connected':'VPN disconnected']);
+      if(r.ip&&p.ip&&r.ip!==p.ip)ev.push([r.t,'Router public IP: '+p.ip+' to '+r.ip]);
+      if(r.vip&&p.vip&&r.vip!==p.vip)ev.push([r.t,'VPN exit IP: '+p.vip+' to '+r.vip]);
+    }
+    p=r;
+  }
+  return ev;
+}
+function win(rs){ // summary of a window of rows
+  const o={n:rs.length};
+  o.loss=mean(vals(rs,'l1'));o.gwLoss=mean(vals(rs,'gl'));o.vLoss=mean(vals(rs,'vl'));
+  o.avg=mean(vals(rs,'m1'));o.gwAvg=mean(vals(rs,'gm'));o.vAvg=mean(vals(rs,'vm'));
+  const hi=(k,x)=>pctl(rs.map(r=>isNaN(r[x])?r[k]:r[x]).filter(v=>isFinite(v)),.95);
+  o.hi=hi('m1','m1x');o.gwHi=hi('gm','gmx');o.vHi=hi('vm','vmx');
+  let w=0,wt=0;for(const r of rs){const v=isNaN(r.m1x)?r.m1:r.m1x;if(isFinite(v)&&v>w){w=v;wt=r.t}}
+  o.worst=w;o.worstT=wt;
+  o.bad=vals(rs,'bad').reduce((a,b)=>a+b,0);
+  return o;
+}
+const LANWHY={killswitch:'the VPN kill switch',vpn:'the VPN tunnel is not passing traffic',firewall:'the firewall has no rule for this uplink',noroute:'there is no route out',nolan:'the LAN has no address'},VPNBAD=['nohs','stale','down'];
+function cause(s){
+  // some upstream routers never answer ping; that alone is not a fault
+  if(s.gwLoss>=99&&s.loss<50)s.gwLoss=0;
+  const netBad=s.loss>=5||s.hi>=200,gwBad=s.gwLoss>=5||s.gwHi>=120,vpnBad=s.vLoss>=5||s.vHi>=400;
+  if(netBad&&gwBad)return {k:'local',t:'The Wi-Fi hop to your upstream router is unstable (gateway '+pct(s.gwLoss)+' loss, p95 '+fmtMs(s.gwHi)+')'};
+  if(netBad)return {k:'up',t:'The problem is beyond your gateway, in the upstream internet (gateway is fine)'};
+  if(vpnBad)return {k:'vpn',t:'Internet is fine but the VPN path is slow or lossy'};
+  return null;
+}
+function status(now){
+  const src=useLive?L:M,last=src[src.length-1],s=net,ks=s.lan_why==='killswitch';
+  if(!last)return {c:'',big:'No data yet',sub:'Give it a minute after install.'};
+  if(now-last.t>(useLive?30:200)||(+s.now&&now-s.now>90))return {c:'',big:'No recent data',sub:'The monitor is not updating (router rebooting or off?)'};
+  const gwDown=(useLive?src.slice(-5):[last]).every(r=>r.gl>=100);
+  if(s.state==='U')return {c:'bad',big:'No uplink',sub:'The router is not joined to any network. Check the repeater.'};
+  if(s.state==='P')return {c:'bad',big:'Sign-in needed',sub:'This network has a sign-in page. Open it from a device on your Wi-Fi'+(s.lan==='blocked'?', but devices are blocked right now: turn the VPN off first.':'.')};
+  if(s.state==='N')return {c:'bad',big:'Offline',sub:gwDown?'No response from the upstream router':'The upstream router answers, but nothing beyond it does'};
+  if(s.lan==='blocked')return {c:'bad',big:'Devices are blocked',sub:'The router '+(s.state==='O'?'is online':'has its own problem too')+', but devices behind it cannot get out: '+(ks?'the kill switch is on and the VPN is not connected.':(LANWHY[s.lan_why]||'unknown reason')+'.')};
+  if(s.state==='D')return {c:'bad',big:'DNS is failing',sub:'The internet is reachable, but names cannot be looked up.'};
+  if(s.state==='W')return {c:'bad',big:'Websites blocked',sub:'Pings get through, but web pages do not.'};
+  if(s.lan_dns==='fail')return {c:'bad',big:'No DNS for devices',sub:'The router is online, but devices behind it cannot look up names.'};
+  if(dev&&!dev.ip&&!dev.name)return {c:'warn',big:'This device has no internet',sub:'The router is online, but this phone or computer is not getting through it.'};
+  if(useLive&&src.slice(-3).every(isDown)||!useLive&&!s.state&&isDown(last))return {c:'warn',big:'Checking',sub:'Pings just stopped. Testing whether the web still works.'};
+  if(s.lan==='partial')return {c:'warn',big:'Some devices blocked',sub:'A VPN rule is blocking part of your network.'};
+  if(VPNBAD.includes(s.vpn_state))return {c:'warn',big:'Online, VPN down',sub:'The VPN is switched on but not connected.'+(s.lan_via==='uplink'?' Device traffic is going out WITHOUT the VPN.':'')};
+  const w=win(useLive?src.filter(r=>r.t>=now-120):src.slice(-2)),c=cause(w);
+  if(c)return {c:w.loss>=20||w.hi>=500?'bad':'warn',big:'Degraded',sub:c.t};
+  if(s.clock==='wrong')return {c:'warn',big:'Online, clock is wrong',sub:'The router clock is off by '+fmtDur(Math.abs(+s.clock_off))+'. This can break the VPN, secure sites and this history.'};
+  return {c:'ok',big:'Online',sub:last.md==='t'?'Stable. Ping is blocked on this network, so latency is measured over TCP.':'Stable over the last 2 minutes'};
+}
+
+/* ---------- rendering ---------- */
+function setTile(id,cls){const e=$(id);if(e)e.className='tile'+(cls?' '+cls:'')+(id==='tl-status'?' wide':'')}
+function render(){
+  const now=nowR(),cut=now-range,all=useLive?L:M;
+  STEP=useLive?1:60;GAP=useLive?10:150;
+  const rs=all.filter(r=>r.t>=cut),last=all[all.length-1];
+  $('sub').textContent=last?'Last sample '+fmtDur(now-last.t)+' ago, '+(useLive?'1-second':'1-minute')+' resolution':'';
+  const st=status(now);
+  const sb=document.querySelector('[data-open=sec-problems]');sb.className='tile wide'+(st.c?' '+st.c:'');
+  $('st-big').textContent=st.big;$('st-sub').textContent=st.sub;
+  // range summary tiles
+  const w=win(rs);
+  $('lat-big').textContent=fmtMs(w.avg);
+  $('lat-sub').textContent=isFinite(w.worst)&&w.worst>0?'worst '+fmtMs(w.worst)+' at '+clock(w.worstT,useLive):'';
+  $('tl-lat').className='tile'+(w.worst>=500?' bad':w.hi>=BAD?' warn':rs.length?' ok':'');
+  $('loss-big').textContent=pct(w.loss);
+  $('loss-sub').textContent=rs.length?(w.bad+' bad '+(useLive?'seconds':'seconds in total')):'';
+  $('tl-loss').className='tile'+(w.loss>=5?' bad':w.loss>=2?' warn':rs.length?' ok':'');
+  // uplink / vpn / devices tiles
+  const TYPES={wifi:'Wi-Fi repeater',ethernet:'Ethernet',usb:'USB tethering',cellular:'Cellular'};
+  const nm=net.up_name?net.up_name+(net.up_chan?(+net.up_chan>14?' 5G':' 2.4G'):''):'';
+  $('up-big').textContent=last&&!isNaN(last.s)?last.s+' dBm':(TYPES[net.up_type]||net.up_iface||'n/a');
+  $('up-sub').textContent=(nm||TYPES[net.up_type]||'')+(nm&&net.up_rate?', '+Math.round(net.up_rate)+' Mbps':'');
+  $('tl-up').className='tile'+(last&&last.s<=-75?' warn':last&&!isNaN(last.s)?' ok':'');
+  const vs=net.vpn_state;
+  $('vpn-big').textContent=VPNT[vs]||'n/a';
+  $('vpn-sub').textContent=vs==='up'?(net.vpn_ip?'exit '+net.vpn_ip+(net.vpn_loc?' ('+net.vpn_loc+')':''):'handshake '+fmtDur(+net.vpn_hs_age)+' ago'):net.killswitch==='blocking'?'kill switch is blocking devices':vs==='nohs'?'received '+fmtB(net.vpn_rx):'';
+  $('tl-vpn').className='tile'+(vs==='up'?(net.vpn_ip&&net.vpn_ip===net.router_ip?' warn':' ok'):VPNBAD.includes(vs)?' bad':vs==='connecting'?' warn':'');
+  checksUI(last);vpnTable();
+  $('n-ev').textContent='('+elog.length+')';
+  $('tel').innerHTML=elog.slice().reverse().slice(0,60).map(e=>'<tr><td style="width:34%">'+fmtT(e.t,true)+'</td><td>'+esc(e.x)+'</td></tr>').join('')||'<tr><td>Nothing yet</td></tr>';
+  const up=clients.filter(c=>c.st!=='offline');
+  $('dev-big').textContent=clients.length?up.length:'n/a';
+  $('dev-sub').textContent=clients.length?'online now':'';
+  // charts
+  const hasV=rs.some(r=>r.vl!=null);
+  $('box3').style.display=hasV?'block':'none';
+  $('ct1').textContent='Internet latency ('+T1+(last&&last.md==='t'?', over TCP because ping is blocked':'')+')';
+  $('ct2').textContent='Local hop to upstream router'+(net.up_gw?' ('+net.up_gw+')':'');
+  const downs=outagesOf(rs,STEP,GAP).filter(o=>!o.gap);
+  lineChart($('c1'),rs,cut,{a:'m1',x:'m1x',l:'l1',c:'--net',hv:'hv1'},downs);
+  lineChart($('c2'),rs,cut,{a:'gm',x:'gmx',l:'gl',c:'--gw',hv:'hv2'},[]);
+  if(hasV)lineChart($('c3'),rs,cut,{a:'vm',x:'vmx',l:'vl',c:'--vpn',hv:'hv3'},[]);
+  // drilldowns
+  problemsTable(rs);
+  const os=outagesOf(rs,STEP,GAP);
+  $('n-out').textContent='('+os.filter(o=>!o.gap).length+')';
+  $('tb').innerHTML=os.slice().reverse().slice(0,50).map(o=>'<tr><td>'+fmtT(o.start,useLive)+'</td><td>'+fmtDur(o.end-o.start)+(o.ongoing?' (ongoing)':'')+'</td><td>'+(o.gap?'No data (router off, or clock changed)':'Internet down')+'</td></tr>').join('')||'<tr><td colspan="3">None in this range</td></tr>';
+  const ch=changesOf(rs);
+  $('n-path').textContent='('+ch.length+' changes)';
+  $('tc').innerHTML=ch.slice().reverse().slice(0,50).map(e=>'<tr><td>'+fmtT(e[0],useLive)+'</td><td>'+esc(e[1])+'</td></tr>').join('')||'<tr><td colspan="2">No changes in this range</td></tr>';
+  if($('sec-path').open)strip(rs,cut,all);
+  netTable(last);
+  if($('sec-net').open)sigChart($('c5'),rs,cut);
+  devTables();
+  targetsTable(rs);
+}
+function nice(v){const a=[100,150,200,250,300,400,500,750,1000,1500,2000,3000,5000,10000];for(const x of a)if(v<=x)return x;return Math.ceil(v/1000)*1000}
+function lineChart(cv,rs,cut,k,downs){
+  const dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+  cv.width=w*dpr;cv.height=h*dpr;const g=cv.getContext('2d');g.scale(dpr,dpr);
+  const pl=42,pr=6,pt=8,pb=18,pw=w-pl-pr,ph=h-pt-pb,nb=Math.max(10,Math.floor(pw)),bw=pw/nb;
+  const sum=new Float64Array(nb),cnt=new Uint16Array(nb),mx=new Float64Array(nb),lost=new Float64Array(nb),tot=new Uint16Array(nb);
+  for(const r of rs){
+    const b=Math.floor((r.t-cut)/range*nb);if(b<0||b>=nb)continue;tot[b]++;
+    const lv=r[k.l];if(lv!=null&&isFinite(lv))lost[b]+=lv/100;
+    const v=r[k.a];if(v!=null&&isFinite(v)){sum[b]+=v;cnt[b]++;const x=isFinite(r[k.x])?r[k.x]:v;if(x>mx[b])mx[b]=x}
+  }
+  const hiB=[];for(let b=0;b<nb;b++)if(cnt[b])hiB.push(mx[b]);
+  hiB.sort((a,b)=>a-b);
+  const p99=hiB.length?hiB[Math.min(hiB.length-1,Math.floor(.99*hiB.length))]:50,wmax=hiB.length?hiB[hiB.length-1]:0;
+  const cap=nice(Math.max(100,p99*1.25));
+  const X=b=>pl+b*bw+bw/2,Y=v=>pt+ph-Math.min(v,cap)/cap*ph,color=css(k.c);
+  g.font='11px system-ui';g.textBaseline='alphabetic';
+  g.strokeStyle=css('--mut');g.globalAlpha=.25;g.lineWidth=1;
+  for(const f of [0,.5,1]){g.beginPath();g.moveTo(pl,Y(cap*f));g.lineTo(w-pr,Y(cap*f));g.stroke()}
+  g.globalAlpha=1;g.fillStyle=css('--mut');g.textAlign='right';
+  g.fillText(fmtMs(cap),pl-4,pt+9);g.fillText('0',pl-4,pt+ph);
+  // outage bands
+  g.fillStyle=css('--bad');g.globalAlpha=.14;
+  for(const o of downs){const x0=pl+(o.start-cut)/range*pw,x1=pl+(o.end-cut)/range*pw;g.fillRect(Math.max(pl,x0),pt,Math.max(2,x1-x0),ph)}
+  g.globalAlpha=1;
+  // bad threshold
+  if(BAD<cap){g.strokeStyle=css('--warn');g.setLineDash([4,4]);g.globalAlpha=.8;g.beginPath();g.moveTo(pl,Y(BAD));g.lineTo(w-pr,Y(BAD));g.stroke();g.setLineDash([]);g.globalAlpha=1;g.textAlign='left';g.fillStyle=css('--warn');g.fillText(BAD+' ms',pl+3,Y(BAD)-3)}
+  // worst-sample envelope
+  g.strokeStyle=color;g.globalAlpha=.35;g.lineWidth=Math.max(1,bw);
+  const clipped=[];
+  for(let b=0;b<nb;b++){if(!cnt[b])continue;const a=sum[b]/cnt[b];if(mx[b]<=a+0.5)continue;
+    g.beginPath();g.moveTo(X(b),Y(a));g.lineTo(X(b),Y(mx[b]));g.stroke();if(mx[b]>cap)clipped.push([b,mx[b]])}
+  g.globalAlpha=1;
+  // average line
+  g.strokeStyle=color;g.lineWidth=1.6;g.beginPath();let pb2=-99;const gapB=Math.ceil(GAP/range*nb)+1;
+  for(let b=0;b<nb;b++){if(!cnt[b])continue;const y=Y(sum[b]/cnt[b]);if(b-pb2<=gapB&&pb2>=0)g.lineTo(X(b),y);else g.moveTo(X(b),y);pb2=b}
+  g.stroke();
+  // lost pings strip + off-scale markers
+  for(let b=0;b<nb;b++){if(lost[b]>0&&tot[b]){const f=Math.min(1,lost[b]/tot[b]);g.fillStyle=css('--bad');g.globalAlpha=.3+.7*f;g.fillRect(pl+b*bw,pt+ph-5,Math.max(1,bw),5)}}
+  g.globalAlpha=1;g.fillStyle=css('--bad');
+  clipped.forEach(c=>{const x=X(c[0]);g.beginPath();g.moveTo(x-4,pt+7);g.lineTo(x+4,pt+7);g.lineTo(x,pt);g.closePath();g.fill()});
+  clipped.sort((a,b)=>b[1]-a[1]);
+  g.textAlign='center';clipped.slice(0,2).forEach(c=>{const x=Math.min(w-pr-20,Math.max(pl+20,X(c[0])));g.fillText(fmtMs(c[1]),x,pt+19)});
+  // x axis
+  g.fillStyle=css('--mut');g.textAlign='left';g.fillText(axisT(cut),pl,h-4);g.textAlign='center';g.fillText(axisT(cut+range/2),pl+pw/2,h-4);g.textAlign='right';g.fillText('now',w-pr,h-4);
+  // hover
+  const hv=$(k.hv);
+  cv.onpointermove=cv.onpointerdown=e=>{const b=Math.floor((e.offsetX-pl)/pw*nb);if(b<0||b>=nb){hv.textContent='';return}
+    const t=cut+(b+.5)/nb*range;hv.textContent=cnt[b]?axisT(t)+': avg '+fmtMs(sum[b]/cnt[b])+', worst '+fmtMs(mx[b])+(lost[b]?', lost '+pct(100*lost[b]/tot[b]):''):axisT(t)+(lost[b]?': lost '+pct(100*lost[b]/tot[b]):': no data')};
+  cv.onpointerleave=()=>{hv.textContent=wmax>0?'worst '+fmtMs(wmax):''};
+  hv.textContent=wmax>0?'worst '+fmtMs(wmax):'';
+}
+function sigChart(cv,rs,cut){
+  const dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+  cv.width=w*dpr;cv.height=h*dpr;const g=cv.getContext('2d');g.scale(dpr,dpr);
+  const v=vals(rs,'s');if(!v.length){g.fillStyle=css('--mut');g.font='12px system-ui';g.fillText('No signal data (not on a Wi-Fi uplink)',10,24);return}
+  const lo=Math.floor(Math.min.apply(null,v)/5)*5-5,hi=Math.max(lo+20,Math.ceil(Math.max.apply(null,v)/5)*5+5);
+  const pl=42,pr=6,pt=8,pb=18,pw=w-pl-pr,ph=h-pt-pb,X=t=>pl+(t-cut)/range*pw,Y=s=>pt+ph-(s-lo)/(hi-lo)*ph;
+  g.font='11px system-ui';g.fillStyle=css('--mut');g.textAlign='right';g.fillText(hi+' dBm',pl-4,pt+9);g.fillText(lo+' dBm',pl-4,pt+ph);
+  g.strokeStyle=css('--net');g.lineWidth=1.5;g.beginPath();let p=null;
+  for(const r of rs){if(isNaN(r.s)){p=null;continue}if(p&&r.t-p.t<=GAP)g.lineTo(X(r.t),Y(r.s));else g.moveTo(X(r.t),Y(r.s));p=r}
+  g.stroke();g.fillStyle=css('--mut');g.textAlign='left';g.fillText(axisT(cut),pl,h-4);g.textAlign='right';g.fillText('now',w-pr,h-4);
+}
+function strip(rs,cut,all){
+  all.forEach(r=>{if(r.i)col(r.i)});
+  const cv=$('c4'),has=rs.some(r=>r.i!==null),dpr=window.devicePixelRatio||1;
+  cv.width=cv.clientWidth*dpr;cv.height=cv.clientHeight*dpr;const g=cv.getContext('2d');g.scale(dpr,dpr);
+  if(!has){$('leg4').textContent='No uplink data yet';return}
+  const w=cv.clientWidth,pl=40,pr=8,pw=w-pl-pr,X=t=>pl+(t-cut)/range*pw;
+  g.font='11px system-ui';g.fillStyle=css('--mut');g.textAlign='right';g.fillText('Uplink',pl-4,24);g.fillText('VPN',pl-4,52);
+  const seen=new Set();
+  for(let k=0;k<rs.length;k++){
+    const r=rs[k];if(r.i===null)continue;
+    const nx=rs[k+1],end=nx&&nx.t-r.t<=GAP?nx.t:r.t+STEP,x=X(r.t),ww=Math.max(1.5,X(end)-x);
+    g.fillStyle=col(r.i);seen.add(r.i);g.fillRect(x,8,ww,22);
+    g.fillStyle=r.v?css('--ok'):css('--idle');g.globalAlpha=r.v?1:.35;g.fillRect(x,36,ww,22);g.globalAlpha=1;
+  }
+  $('leg4').innerHTML=[...seen].map(k=>'<i style="background:'+col(k)+'"></i>'+esc(k)).join('')+'<i style="background:var(--ok)"></i>VPN on';
+}
+function problemsTable(rs){
+  if(useLive){rs=M.filter(r=>r.t>=nowR()-range)}
+  const out=[];let cur=null;
+  const kind=r=>{const net=r.l1>=5||r.m1x>=BAD*1.33||r.bad>=5,gw=r.gl>=5||r.gmx>=120,vp=r.vl>=5||r.vmx>=500;
+    return net&&gw?'Wi-Fi hop to upstream router':net?'Upstream internet':vp?'VPN path':'Latency spike'};
+  for(const r of rs){
+    const flag=r.bad>=5||r.l1>=5||r.m1x>=500||r.vl>=5;
+    if(!flag)continue;
+    const worst=isFinite(r.m1x)?r.m1x:r.m1;
+    if(cur&&r.t-cur.end<=120){cur.end=r.t+60;cur.worst=Math.max(cur.worst,worst||0);cur.loss.push(r.l1);cur.kinds.push(kind(r))}
+    else{cur={start:r.t,end:r.t+60,worst:worst||0,loss:[r.l1],kinds:[kind(r)]};out.push(cur)}
+  }
+  $('n-prob').textContent='('+out.length+')';
+  const top=k=>{const c={};k.forEach(x=>c[x]=(c[x]||0)+1);return Object.keys(c).sort((a,b)=>c[b]-c[a])[0]};
+  $('tp').innerHTML=out.slice().reverse().slice(0,40).map(o=>'<tr><td>'+fmtT(o.start,false)+'<div class="mut">'+fmtDur(o.end-o.start)+'</div></td><td'+(o.worst>=500?' style="color:var(--bad);font-weight:600"':'')+'>'+fmtMs(o.worst)+'</td><td>'+pct(mean(o.loss.filter(isFinite)))+'</td><td>'+top(o.kinds)+'</td></tr>').join('')||'<tr><td colspan="4">No problem periods in this range</td></tr>';
+}
+const TYPES={wifi:'Wi-Fi repeater',ethernet:'Ethernet',usb:'USB tethering',cellular:'Cellular'};
+const VPNT={up:'Connected',off:'Off',connecting:'Connecting',nohs:'No answer',stale:'Not responding',down:'Down'};
+function fmtB(b){b=+b||0;const u=['B','KB','MB','GB','TB'];let i=0;while(b>=1000&&i<4){b/=1000;i++}return (i?b.toFixed(1):b)+' '+u[i]}
+const kvRow=(a,b)=>'<tr><td style="color:var(--mut);width:42%">'+esc(a)+'</td><td>'+b+'</td></tr>';
+function checksUI(last){
+  const s=net,k=[];if(!s.state){$('chips').innerHTML='';$('tk').innerHTML='<tr><td>No data yet</td></tr>';return}
+  const tcp=last&&last.md==='t',seen=(useLive?L.slice(-10):M.slice(-1)),pok=!tcp&&seen.some(r=>isFinite(r.m1)||isFinite(r.m2));
+  const add=(n,c,short,long)=>k.push({n,c,short,long});
+  add('Ping',pok?'ok':s.state==='O'?'':'bad',pok?'Ping':'Ping blocked',pok?'Working':s.state==='O'?'Blocked by this network. That is common and is not an outage.':'No replies');
+  add('Web',s.http==='ok'?'ok':'bad','Web',s.http==='ok'?'Working'+(s.http_ms?' ('+s.http_ms+' ms)':''):s.http==='portal'?'Answered by a sign-in page':'Failing');
+  add('DNS',s.dns==='ok'?'ok':'bad','DNS',s.dns==='ok'?'Working'+(s.dns_ms?' ('+s.dns_ms+' ms)':''):'Failing on the router');
+  const p=/^https?:/.test(s.portal||'')?' <a target="_blank" rel="noreferrer" href="'+esc(s.portal)+'">Open it</a>':'';
+  add('Sign-in page',s.state==='P'?'bad':s.http==='ok'?'ok':'',s.state==='P'?'Sign-in needed':'',s.state==='P'?'Sign in to use this network.'+p:s.http==='ok'?'Not needed':'Unknown');
+  add('Devices behind the router',s.lan==='ok'?(s.lan_dns==='ok'?'ok':'bad'):s.lan==='partial'?'warn':'bad','Devices',
+    s.lan==='ok'?(s.lan_dns==='ok'?'Can get out, '+(s.lan_via==='vpn'?'through the VPN':'directly, not through the VPN'):'Can get out, but DNS is failing for them'):(s.lan==='partial'?'Some are blocked by ':'Blocked by ')+esc(LANWHY[s.lan_why]||s.lan_why));
+  add('This device',dev?(dev.ip&&dev.name?'ok':'bad'):'','This device',!dev?'Testing':dev.ip&&dev.name?'Has internet (tested from this browser)':dev.ip?'Internet works but DNS does not':dev.name?'Has internet, but 1.1.1.1 is blocked':'No internet from this browser');
+  add('Kill switch',s.killswitch==='blocking'?'bad':'',s.killswitch==='blocking'?'Kill switch blocking':'',s.killswitch==='blocking'?'Blocking devices because the VPN is not connected':s.killswitch==='armed'?'Armed: devices will be blocked if the VPN drops':'Not active');
+  add('Clock',s.clock==='synced'?'ok':s.clock==='wrong'?'bad':'warn',s.clock==='synced'?'Clock':s.clock==='wrong'?'Clock wrong':'Clock not synced',
+    s.clock==='synced'?'Synced':s.clock==='wrong'?'Off by '+fmtDur(Math.abs(+s.clock_off))+'. Set it in the router admin page.':'Not syncing with a time server'+(s.clock_off!==''&&s.clock_off!==undefined?', but correct right now (within '+Math.max(1,Math.abs(+s.clock_off))+' s)':''));
+  $('chips').innerHTML=k.filter(x=>x.short).map(x=>'<span class="chip '+x.c+'">'+esc(x.short)+'</span>').join('');
+  $('tk').innerHTML=k.map(x=>'<tr><td style="width:42%"><span class="dot" style="background:var(--'+(x.c||'idle')+')"></span>'+esc(x.n)+'</td><td>'+x.long+'</td></tr>').join('')
+    +kvRow('Router health',esc('load '+(s.load||'?')+', memory '+(s.mem||'?')+'%, '+(s.temp||'?')+' °C, storage '+(s.disk||'?')+'% used'));
+}
+function vpnTable(){
+  const s=net;let h=kvRow('State',esc(VPNT[s.vpn_state]||'unknown'));
+  if(s.vpn_state!=='off'){
+    h+=kvRow('Last handshake',s.vpn_hs_age?esc(fmtDur(+s.vpn_hs_age))+' ago':'Never');
+    h+=kvRow('Received / sent',esc(fmtB(s.vpn_rx)+' / '+fmtB(s.vpn_tx)));
+    if(s.vpn_endpoint)h+=kvRow('Server',esc(s.vpn_endpoint));
+  }
+  h+=kvRow('Exit IP',esc(s.vpn_state==='up'?ipText(s.vpn_ip,s.vpn_loc,s.vpn_colo):'n/a'));
+  h+=kvRow('Kill switch',esc({off:'Not active',armed:'Armed',blocking:'Blocking devices'}[s.killswitch]||'unknown'));
+  if(s.vpn_state==='nohs')h+=kvRow('What this means','The server never answered. This network may block UDP, or the server may be down. If the VPN works from another network, it is this one.');
+  h+=kvRow('Server port with VPN off',s.probe?esc('UDP '+s.probe_port+': '+({open:'reachable',noreply:'no answer',dns:'server name lookup failed'}[s.probe]||s.probe)+', checked '+fmtDur(Math.max(0,nowR()-s.probe_time))+' ago'):'Not tested. Run <code>netmon-wgprobe.sh</code> (see README).');
+  $('tv').innerHTML=h;
+}
+function ipText(ip,loc,colo){return ip?ip+(loc?' ('+loc+(colo?', '+colo:'')+')':''):'not known yet'}
+function upstreamText(n){
+  if(!n.up_type&&!n.up_iface)return 'unknown';
+  let t=TYPES[n.up_type]||n.up_iface;if(n.up_name)t+=': '+n.up_name;
+  const x=[];if(n.up_chan)x.push('ch '+n.up_chan+(+n.up_chan>14?', 5 GHz':', 2.4 GHz'));
+  if(n.up_rate)x.push(n.up_rate+' Mbps link');if(n.up_speed&&+n.up_speed>0)x.push(n.up_speed+' Mbps');
+  return t+(x.length?' ('+x.join(', ')+')':'');
+}
+function netTable(last){
+  const row=(a,b)=>'<tr><td style="color:var(--mut);width:42%">'+a+'</td><td>'+esc(b)+'</td></tr>';
+  let h=row('Connected upstream',upstreamText(net)+(net.up_dev?' via '+net.up_dev:''));
+  if(net.up_mac)h+=row('Address the router joined with',net.up_mac);
+  if(net.up_bssid)h+=row('Upstream access point',net.up_bssid);
+  h+=row('Upstream gateway',(net.up_gw||'none')+(net.up_gwmac?' ('+net.up_gwmac+')':''));
+  h+=row('Router public IP (its own traffic)',ipText(net.router_ip,net.router_loc,net.router_colo));
+  h+=row('VPN exit IP (what VPN devices show)',net.vpn_state==='up'?ipText(net.vpn_ip,net.vpn_loc,net.vpn_colo):'VPN not connected');
+  if(net.vpn_dev&&net.vpn_endpoint)h+=row('VPN server',net.vpn_endpoint);
+  if(net.vpn_dev&&net.vpn_ip&&net.vpn_ip===net.router_ip)h+=row('Note','Exit IP matches the router IP, so the VPN may not be carrying traffic');
+  $('tn').innerHTML=h;
+}
+function devTables(){
+  const now=nowR(),up=clients.filter(c=>c.st!=='offline');
+  $('n-dev').textContent='('+up.length+' online, '+(clients.length-up.length)+' left)';
+  const dot=s=>'<span class="dot" style="background:'+(s==='online'?'var(--ok)':s==='idle'?'#f59e0b':'var(--idle)')+'"></span>';
+  $('tcl').innerHTML=clients.map(c=>'<tr><td>'+esc(c.name||c.mac)+(c.name?'<div class="mut">'+esc(c.mac)+'</div>':'')+'</td><td>'+esc(c.ip)+'</td><td>'+esc(c.type)+'</td><td>'+(c.sig?esc(c.sig)+' dBm':'')+'</td><td>'+dot(c.st)+c.st+'<div class="mut">'+(c.st==='offline'?'left '+fmtDur(now-c.since)+' ago':(c.since?'for '+fmtDur(now-c.since):''))+'</div></td></tr>').join('')||'<tr><td colspan="5">No devices seen yet</td></tr>';
+  const wd={connected:'connected',disconnected:'left',ip:'changed IP'};
+  $('tev').innerHTML=events.slice().reverse().slice(0,30).map(e=>'<tr><td style="width:34%">'+fmtT(e.t,true)+'</td><td>'+esc(e.name||e.mac)+' '+(wd[e.kind]||e.kind)+(e.kind==='ip'?' '+esc(e.ip):' ('+esc(e.ip)+', '+esc(e.type)+')')+'</td></tr>').join('')||'<tr><td colspan="2">No activity yet</td></tr>';
+}
+function targetsTable(rs){
+  const rows=[['Internet: '+T1,'l1','m1','m1x'],['Internet: '+T2,'l2','m2','m2x'],['Gateway','gl','gm','gmx'],['Through VPN','vl','vm','vmx']];
+  if(T3)rows.splice(2,0,['Custom: '+T3,'l3','m3','m3']);
+  $('tt').innerHTML=rows.map(r=>{const l=vals(rs,r[1]);if(!l.length)return '';const av=vals(rs,r[2]),mxv=vals(rs,r[3]);
+    return '<tr><td>'+esc(r[0])+'</td><td>'+pct(mean(l))+'</td><td>'+fmtMs(mean(av))+'</td><td>'+fmtMs(maxOf(mxv))+'</td></tr>'}).join('')||'<tr><td colspan="4">No data</td></tr>';
+  const j=vals(rs,'jit');$('tjit').textContent=j.length?'Jitter ('+T1+', average change between samples): '+fmtMs(mean(j)):'';
+}
+
+/* ---------- debug copy ---------- */
+async function buildDebug(){
+  let lv=[],mn=[],dy=[],nt={},cl=[],evs=[],dg='';
+  try{lv=parseLive(await get('live.csv'))}catch(e){}
+  mn=(await loadMin('recent.csv'))||(await loadMin('log.csv'))||[];
+  dy=(await loadMin('day.csv'))||mn;
+  try{nt=kv(await get('status.txt'))}catch(e){}
+  try{cl=parseClients(await get('clients.txt'))}catch(e){}
+  try{evs=parseEvents(await get('devices.txt'))}catch(e){}
+  try{dg=(await get('diag.txt')).trim()}catch(e){}
+  const now=nowR(),f=v=>isNaN(v)?'LOST':v,Lines=[];
+  const lastL=lv[lv.length-1],lastM=mn[mn.length-1],cur=lastL||lastM||{};
+  const w2=win(lv.filter(r=>r.t>=now-120)),c2=cause(w2);
+  Lines.push('NET MONITOR DEBUG '+new Date().toISOString());
+  Lines.push('Targets: '+T1+', '+T2+(T3?', '+T3:'')+' | bad = lost or >= '+BAD+' ms');
+  Lines.push('Status: '+$('st-big').textContent+' | '+$('st-sub').textContent);
+  Lines.push('Checks: state '+(nt.state||'?')+' | web '+nt.http+' '+(nt.http_ms||'')+' | dns '+nt.dns+' '+(nt.dns_ms||'')+' | latency by '+(cur.md==='t'?'TCP (ping blocked)':'ping')+' | portal '+(nt.portal||'none'));
+  Lines.push('LAN devices: '+nt.lan+' '+(nt.lan_why||'')+' | via '+(nt.lan_via||'-')+' | dns '+nt.lan_dns+' | kill switch '+nt.killswitch+' | this browser: '+(dev?'by IP '+(dev.ip?'ok':'FAIL')+', by name '+(dev.name?'ok':'FAIL'):'not tested'));
+  Lines.push('VPN: '+nt.vpn_state+' | handshake age '+(nt.vpn_hs_age||'never')+' s | rx '+(nt.vpn_rx||0)+' B | tx '+(nt.vpn_tx||0)+' B | port check: '+(nt.probe?nt.probe+' on '+nt.probe_port:'not run'));
+  Lines.push('Clock: '+nt.clock+' | off by '+(nt.clock_off||'?')+' s vs web, '+Math.round(skew)+' s vs this browser | load '+nt.load+' | mem '+nt.mem+'% | '+nt.temp+' C | router joined as '+(nt.up_mac||'?'));
+  Lines.push('Last 2 min: loss '+pct(w2.loss)+', avg '+fmtMs(w2.avg)+', p95 '+fmtMs(w2.hi)+' | gateway loss '+pct(w2.gwLoss)+', p95 '+fmtMs(w2.gwHi)+' | vpn loss '+pct(w2.vLoss)+', p95 '+fmtMs(w2.vHi)+(c2?' | cause: '+c2.k:''));
+  Lines.push('Uplink: '+(cur.i||'n/a')+' | VPN: '+(cur.v===null||cur.v===undefined?'n/a':cur.v?'connected':'off')+' | signal: '+(isNaN(cur.s)||cur.s===undefined?'n/a':cur.s+' dBm'));
+  Lines.push('Upstream: '+upstreamText(nt)+' | dev '+(nt.up_dev||'')+' | bssid '+(nt.up_bssid||'')+' | gateway '+(nt.up_gw||'')+' '+(nt.up_gwmac||''));
+  Lines.push('Router public IP: '+ipText(nt.router_ip,nt.router_loc,nt.router_colo)+' | VPN exit IP: '+(nt.vpn_state==='up'?ipText(nt.vpn_ip,nt.vpn_loc,nt.vpn_colo):'VPN '+nt.vpn_state)+' | VPN server: '+(nt.vpn_endpoint||'n/a'));
+  Lines.push('Newest 1s sample age: '+(lastL?Math.round(now-lastL.t)+'s':'none')+' | newest 1min sample age: '+(lastM?Math.round(now-lastM.t)+'s':'none'));
+  const d24=dy.filter(r=>r.t>=now-86400);
+  if(d24.length){const ok=d24.filter(r=>!isDown(r)).length,w24=win(d24);Lines.push('Last 24h: uptime '+(100*ok/d24.length).toFixed(2)+'% over '+d24.length+' min | avg '+fmtMs(w24.avg)+' | worst '+fmtMs(w24.worst)+' at '+fmtT(w24.worstT,false)+' | loss '+pct(w24.loss)+' | bad seconds '+w24.bad)}
+  const pr=[];let cp=null;for(const r of d24){const fl=r.bad>=5||r.l1>=5||r.m1x>=500||r.vl>=5;if(!fl)continue;
+    const wv=isFinite(r.m1x)?r.m1x:r.m1;if(cp&&r.t-cp.e<=120){cp.e=r.t+60;cp.w=Math.max(cp.w,wv||0)}else{cp={s:r.t,e:r.t+60,w:wv||0};pr.push(cp)}}
+  Lines.push('Problem periods 24h (newest first): '+(pr.length?pr.slice(-12).reverse().map(p=>fmtT(p.s,false)+' '+fmtDur(p.e-p.s)+' worst '+fmtMs(p.w)).join('; '):'none'));
+  const o=outagesOf(d24,60,150).slice(-8).reverse();
+  Lines.push('Outages 24h (newest first): '+(o.length?o.map(x=>fmtT(x.start,false)+' '+fmtDur(x.end-x.start)+(x.gap?' monitor-off':'')).join('; '):'none'));
+  const c=changesOf(d24).slice(-12).reverse();
+  Lines.push('Path changes 24h (newest first): '+(c.length?c.map(e=>fmtT(e[0],false)+' '+e[1]).join('; '):'none'));
+  Lines.push('');Lines.push('EVENT LOG (newest last, last 30)');elog.slice(-30).forEach(e=>Lines.push(fmtT(e.t,true)+' '+e.x));
+  const o1=lv.slice(-45);
+  Lines.push('');Lines.push('LAST '+o1.length+' SECONDS (time,gateway_ms,1.1.1.1_ms,8.8.8.8_ms,custom_ms,vpn_path_ms,signal,uplink,vpn,router_ip,vpn_exit_ip,state,mode)');
+  o1.forEach(r=>Lines.push(new Date(r.t*1000).toLocaleTimeString([],{hour12:false})+','+f(r.gm)+','+f(r.m1)+','+f(r.m2)+','+(T3?f(r.m3):'-')+','+(r.vl==null?'-':f(r.vm))+','+(isNaN(r.s)?'':r.s)+','+(r.i||'')+','+(r.v===null?'':r.v?1:0)+','+r.ip+','+r.vip+','+r.st+','+r.md));
+  const o2=mn.slice(-20),n=v=>isNaN(v)?'':v;
+  Lines.push('');Lines.push('LAST '+o2.length+' MINUTES (time,gw_loss,gw_avg,gw_max,net_loss,net_avg,net_max,net_p95,jitter,bad_s,8.8.8.8_loss,8.8.8.8_avg,vpn_loss,vpn_avg,vpn_max,signal,uplink,vpn,web_ms,dns_ms,state,mode,wg_handshake_age,wg_rx)');
+  o2.forEach(r=>Lines.push(new Date(r.t*1000).toLocaleTimeString([],{hour12:false,hour:'2-digit',minute:'2-digit'})+','+[r.gl,r.gm,r.gmx,r.l1,r.m1,r.m1x,r.p95,r.jit,r.bad,r.l2,r.m2,r.vl==null?NaN:r.vl,r.vm,r.vmx].map(n).join(',')+','+n(r.s)+','+(r.i||'')+','+(r.v===null?'':r.v?1:0)+','+n(r.hm)+','+n(r.dm)+','+r.st+','+r.md+','+n(r.hs)+','+n(r.rx)));
+  Lines.push('');Lines.push('DEVICES (mac,ip,name,type,signal,state,seconds_in_state)');
+  cl.forEach(c=>Lines.push([c.mac,c.ip,c.name,c.type,c.sig,c.st,c.since?Math.round(now-c.since):''].join(',')));
+  Lines.push('');Lines.push('DEVICE EVENTS (newest last, last 20)');
+  evs.slice(-20).forEach(e=>Lines.push(new Date(e.t*1000).toLocaleTimeString([],{hour12:false})+' '+e.kind+' '+(e.name||e.mac)+' '+e.ip+' '+e.type));
+  if(dg){Lines.push('');Lines.push('ROUTER DIAGNOSTICS');Lines.push(dg)}
+  return Lines.join('\n');
+}
+$('copy').onclick=async()=>{
+  const txt=await buildDebug(),ta=$('dbg'),ti=$('toast');let done=false;
+  try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(txt);done=true}}catch(e){}
+  if(!done){ta.style.display='block';ta.value=txt;ta.focus();ta.select();try{done=document.execCommand('copy')}catch(e){}}
+  if(done){ta.style.display='none';ti.textContent='Copied'}else ti.textContent='Select all in the box below and copy';
+  setTimeout(()=>{ti.textContent=''},4000);
+};
+$('btns').onclick=e=>{const r=e.target.dataset.r;if(!r)return;range=+r;lastM=0;[...$('btns').children].forEach(b=>b.classList.toggle('on',b===e.target));load()};
+document.querySelectorAll('[data-open]').forEach(el=>el.onclick=()=>{const d=$(el.dataset.open);d.open=true;render();d.scrollIntoView({behavior:'smooth',block:'start'})});
+document.querySelectorAll('details').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)render()}));
+addEventListener('resize',render);
+load();testDevice();setInterval(testDevice,30000);
+</script></body></html>

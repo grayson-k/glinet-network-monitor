@@ -1,0 +1,39 @@
+#!/bin/sh /etc/rc.common
+START=99
+STOP=10
+USE_PROCD=1
+
+D=/tmp/netmon
+W=$D/www
+P=/root/netmon
+
+run() { # name command...: restart forever if it dies
+  n=$1; shift
+  procd_open_instance "$n"
+  procd_set_param command "$@"
+  procd_set_param respawn 3600 5 0
+  procd_close_instance
+}
+
+start_service() {
+  mkdir -p "$W" "$P"
+  # bring saved history back after a reboot
+  for f in log.csv events.log; do
+    [ -f "$P/$f" ] && [ ! -f "$W/$f" ] && cp "$P/$f" "$W/$f"
+  done
+  cp "$P/index.html" "$W/index.html"
+  # LAN address only, so the page is never offered to the network the router has joined
+  ip=$(uci -q get network.lan.ipaddr); ip=${ip%%/*}
+  run web /usr/sbin/uhttpd -f -p "${ip:-192.168.8.1}:8081" -h "$W" -t 30
+  run checks /bin/sh "$P/netmon-checks.sh"
+  run sampler /bin/sh "$P/netmon-sampler.sh"
+}
+
+service_triggers() {
+  # follow a changed LAN address; procd only restarts what is different
+  procd_add_reload_trigger network
+}
+
+reload_service() {
+  start
+}

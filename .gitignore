@@ -1,0 +1,13 @@
+# never commit router data or secrets
+*.csv
+*.log
+*.conf
+status.txt
+diag.txt
+clients.txt
+devices.txt
+debug*.txt
+*.key
+*.pem
+.env*
+.DS_Store

@@ -1,0 +1,22 @@
+# netmon settings. Changes apply within about 30 seconds.
+# This file is kept when you upgrade.
+
+# Ping targets
+T1=1.1.1.1
+T2=8.8.8.8
+# Optional third target (IP or hostname); empty = off
+T3=""
+
+# Latency at or above this many milliseconds counts as bad
+BAD_MS=150
+
+# Address pinged through the VPN tunnel
+VPN_T=1.0.0.1
+
+# Seconds between web and DNS checks
+HTTP_EVERY=15
+
+# 1 = while the VPN profile is off, test every 30 minutes (and on each new network)
+# whether the VPN server's port can be reached. Makes one real WireGuard handshake
+# on a temporary interface. 0 = only when you run netmon-wgprobe.sh yourself.
+WG_PROBE=0

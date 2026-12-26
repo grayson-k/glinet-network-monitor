@@ -1,0 +1,35 @@
+  [ -f "$P/netmon.conf" ] || cp "$P/netmon.conf.example" "$P/netmon.conf"
+  rm -f "${P:?}/netmon-loop.sh" "${P:?}/netmon.sh"
+  if grep -q 'netmon\.sh' /etc/crontabs/root 2>/dev/null; then
+    sed -i '/netmon\.sh/d' /etc/crontabs/root; /etc/init.d/cron restart </dev/null >/dev/null 2>&1 || true
+  fi
+  # the page and its data moved to /tmp/netmon/www
+  mkdir -p /tmp/netmon/www
+  [ -f /tmp/netmon/live.csv ] && mv /tmp/netmon/live.csv /tmp/netmon/www/live.csv
+  rm -f /tmp/netmon/index.html /tmp/netmon/log.csv /tmp/netmon/day.csv /tmp/netmon/recent.csv /tmp/netmon/net.txt /tmp/netmon/diag.txt /tmp/netmon/clients.txt /tmp/netmon/events.txt
+
+  # survive firmware upgrades that keep settings
+  touch "$SU"
+  for f in "$P" /etc/init.d/netmon /etc/rc.d/S99netmon /etc/rc.d/K10netmon; do
+    grep -qx "$f" "$SU" || echo "$f" >> "$SU"
+  done
+  /etc/init.d/netmon enable </dev/null
+  /etc/init.d/netmon start </dev/null
+
+  # prove it works before saying so
+  ip=$(uci -q get network.lan.ipaddr); ip=${ip%%/*}; i=0; ok=0
+  while [ "$i" -lt 30 ]; do
+    if curl -s -m 2 "http://$ip:8081/status.txt" 2>/dev/null | grep -q '^state=[A-Z]' && [ -s /tmp/netmon/www/live.csv ]; then ok=1; break; fi
+    sleep 1; i=$((i + 1))
+  done
+  if [ "$ok" = 1 ]; then echo "netmon is running: http://$ip:8081"
+  else echo "Installed, but the monitor is not answering yet. Check: logread | grep netmon"; exit 1; fi
+}
+
+# everything above only runs once the whole file has arrived
+case "$1" in
+  uninstall|purge) uninstall "$1" ;;
+  ''|install) install_all ;;
+  *) echo "Usage: install.sh [install|uninstall|purge]"; exit 2 ;;
+esac
+exit
