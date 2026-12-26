@@ -3,12 +3,12 @@ const fs=require('fs'),vm=require('vm'),html=fs.readFileSync(__dirname+'/../src/
 const src=html.match(/<script>([\s\S]*)<\/script>/)[1];
 const now=Math.floor(Date.now()/1000),OFF=-6*86400; // router clock six days behind
 async function page(status,row,offset=0){
-  const els={},el=id=>els[id]||(els[id]={style:{},dataset:{},children:[],classList:{toggle(){}},addEventListener(){},textContent:'',innerHTML:'',clientWidth:600,clientHeight:120,
+  const els={},ids=new Set([...html.matchAll(/id="([^"]+)"/g)].map(m=>m[1])),el=id=>!ids.has(id)?null:els[id]||(els[id]={style:{},dataset:{},children:[],classList:{toggle(){}},addEventListener(){},textContent:'',innerHTML:'',clientWidth:600,clientHeight:120,
     getContext:()=>new Proxy({},{get:()=>()=>{},set:()=>true})});
   const t=now+offset,live=[];for(let i=300;i>=0;i--)live.push(row(t-i,i));
   const files={'status.txt':'now='+t+'\nt1=1.1.1.1\nt2=8.8.8.8\nbad_ms=150\n'+status,'live.csv':live.join('\n'),'recent.csv':'','clients.txt':'mac|ip|name|type|signal|state|since|last','devices.txt':'','events.log':t+'|vpn|a <b>','diag.txt':''};
   const ctx={console,setTimeout:()=>0,clearTimeout(){},setInterval(){},addEventListener(){},AbortController,window:{devicePixelRatio:1},getComputedStyle:()=>({getPropertyValue:()=>'#000'}),
-    document:{getElementById:el,querySelector:()=>el('tile'),querySelectorAll:()=>[],documentElement:{}},
+    document:{getElementById:el,querySelector:q=>{throw Error('use an id, not '+q)},querySelectorAll:()=>[],documentElement:{}},
     fetch:async u=>{if(/^https/.test(u))return {};const f=files[u.split('?')[0]];return {ok:f!==undefined,text:async()=>f,headers:{get:()=>new Date(t*1000).toUTCString()}}}};
   vm.createContext(ctx);vm.runInContext(src+';globalThis.dbg=buildDebug',ctx);
   await new Promise(r=>setTimeout(r,60));ctx.text=await ctx.dbg();ctx.els=els;return ctx;

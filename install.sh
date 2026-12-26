@@ -840,7 +840,7 @@ a{color:var(--net)}
  <div class="btns" id="btns"><button data-r="900" class="on">15m</button><button data-r="3600">1h</button><button data-r="21600">6h</button><button data-r="86400">24h</button><button data-r="604800">7d</button></div></div>
 
 <div class="tiles">
- <div class="tile wide" data-open="sec-checks"><div class="lab">Connection</div><div class="big" id="st-big">-</div><div class="small" id="st-sub"></div><div class="chips" id="chips"></div></div>
+ <div class="tile wide" id="tl-status" data-open="sec-checks"><div class="lab">Connection</div><div class="big" id="st-big">-</div><div class="small" id="st-sub"></div><div class="chips" id="chips"></div></div>
  <div class="tile" id="tl-lat" data-open="sec-more"><div class="lab">Latency (avg)</div><div class="big" id="lat-big">-</div><div class="small" id="lat-sub"></div></div>
  <div class="tile" id="tl-loss" data-open="sec-more"><div class="lab">Packet loss</div><div class="big" id="loss-big">-</div><div class="small" id="loss-sub"></div></div>
  <div class="tile" id="tl-up" data-open="sec-net"><div class="lab">Uplink</div><div class="big" id="up-big">-</div><div class="small" id="up-sub"></div></div>
@@ -1024,7 +1024,7 @@ function render(){
   const rs=all.filter(r=>r.t>=cut),last=all[all.length-1];
   $('sub').textContent=last?'Last sample '+fmtDur(now-last.t)+' ago, '+(useLive?'1-second':'1-minute')+' resolution':'';
   const st=status(now);
-  const sb=document.querySelector('[data-open=sec-problems]');sb.className='tile wide'+(st.c?' '+st.c:'');
+  $('tl-status').className='tile wide'+(st.c?' '+st.c:'');
   $('st-big').textContent=st.big;$('st-sub').textContent=st.sub;
   // range summary tiles
   const w=win(rs);
